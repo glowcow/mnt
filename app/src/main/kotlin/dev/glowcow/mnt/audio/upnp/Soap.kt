@@ -29,7 +29,7 @@ object Soap {
             connection.outputStream.use { it.write(body) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val answer = stream?.use { read(it.reader().readText()) }.orEmpty()
+            val answer = stream?.use { read(it.readNBytes(MAX_ANSWER).decodeToString()) }.orEmpty()
             if (code !in 200..299) throw IOException("$action: HTTP $code ${answer["errorCode"].orEmpty()} ${answer["errorDescription"].orEmpty()}".trim())
             return answer
         } finally {
@@ -75,18 +75,19 @@ object Soap {
 
     /** `H:MM:SS` of the renderers, from milliseconds and back; null for what is not a time. */
     fun time(millis: Long): String {
-        val s = (millis / 1000).coerceAtLeast(0)
-        return "%d:%02d:%02d".format(java.util.Locale.ROOT, s / 3600, s / 60 % 60, s % 60)
+        val seconds = (millis / 1000).coerceAtLeast(0)
+        return "%d:%02d:%02d".format(java.util.Locale.ROOT, seconds / 3600, seconds / 60 % 60, seconds % 60)
     }
 
     fun millis(time: String?): Long? {
         val parts = time?.trim()?.split(':') ?: return null
         if (parts.size != 3) return null
-        val h = parts[0].toLongOrNull() ?: return null
-        val m = parts[1].toLongOrNull() ?: return null
-        val s = parts[2].toDoubleOrNull() ?: return null
-        return h * 3_600_000 + m * 60_000 + (s * 1000).toLong()
+        val hours = parts[0].toLongOrNull() ?: return null
+        val minutes = parts[1].toLongOrNull() ?: return null
+        val seconds = parts[2].toDoubleOrNull() ?: return null
+        return hours * 3_600_000 + minutes * 60_000 + (seconds * 1000).toLong()
     }
 
     private const val TIMEOUT_MS = 5000
+    private const val MAX_ANSWER = 1024 * 1024
 }

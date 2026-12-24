@@ -16,9 +16,9 @@ object Texts {
         if (bom(head, size) != null) return true
         var control = 0
         for (i in 0 until size) {
-            val b = head[i].toInt() and 0xFF
-            if (b == 0) return false
-            if (b < 0x20 && b != 9 && b != 10 && b != 13 && b != 12 && b != 27) control++
+            val byte = head[i].toInt() and 0xFF
+            if (byte == 0) return false
+            if (byte < 0x20 && byte != 9 && byte != 10 && byte != 13 && byte != 12 && byte != 27) control++
         }
         return control * 20 < size
     }
@@ -31,9 +31,9 @@ object Texts {
         var high = 0
         var cyrillic = 0
         for (i in 0 until size) {
-            val b = bytes[i].toInt() and 0xFF
-            if (b >= 0x80) high++
-            if (b >= 0xC0) cyrillic++
+            val byte = bytes[i].toInt() and 0xFF
+            if (byte >= 0x80) high++
+            if (byte >= 0xC0) cyrillic++
         }
         return Charset.forName(if (high > 0 && cyrillic * 10 >= high * 7) "windows-1251" else "windows-1252")
     }
@@ -44,10 +44,10 @@ object Texts {
         return String(bytes, skip, size - skip, charset)
     }
 
-    private fun bom(b: ByteArray, size: Int): Pair<Charset, Int>? = when {
-        size >= 3 && b[0] == 0xEF.toByte() && b[1] == 0xBB.toByte() && b[2] == 0xBF.toByte() -> Charsets.UTF_8 to 3
-        size >= 2 && b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte() -> Charsets.UTF_16LE to 2
-        size >= 2 && b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte() -> Charsets.UTF_16BE to 2
+    private fun bom(bytes: ByteArray, size: Int): Pair<Charset, Int>? = when {
+        size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> Charsets.UTF_8 to 3
+        size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() -> Charsets.UTF_16LE to 2
+        size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() -> Charsets.UTF_16BE to 2
         else -> null
     }
 

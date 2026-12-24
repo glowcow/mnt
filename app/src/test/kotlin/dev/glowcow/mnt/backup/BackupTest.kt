@@ -133,4 +133,12 @@ class BackupTest {
         // A file cut short does not pass for a whole one.
         assertThrows(IOException::class.java) { open(sealed.copyOf(sealed.size - 70_000), "right") }
     }
+
+    /** Sealed by the first versions, whose key took 200 000 rounds. */
+    @Test
+    fun aBackupOfTheFirstVersionsStillOpens() {
+        val sealed = "4d4e54010a000102030405060708090a0b0c0d0e0f0102030480000014932dd410b434ad8a59b5cca5697cc01ef3c408fb".hexToByteArray()
+        assertTrue(BackupCrypto.isEncrypted(sealed))
+        assertArrayEquals("kept".toByteArray(), open(sealed, "right"))
+    }
 }

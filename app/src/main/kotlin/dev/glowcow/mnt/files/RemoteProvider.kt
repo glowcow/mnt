@@ -77,9 +77,9 @@ class RemoteProvider : ContentProvider() {
             }
             var got = 0
             while (got < size) {
-                val n = from.read(data, got, size - got)
-                if (n < 0) break
-                got += n
+                val count = from.read(data, got, size - got)
+                if (count < 0) break
+                got += count
             }
             at += got
             got

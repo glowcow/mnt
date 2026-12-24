@@ -76,47 +76,47 @@ import kotlinx.coroutines.flow.stateIn
 
 class Bin(val folders: Int, val files: Int, val bytes: Long)
 
-class FilesViewModel(private val c: AppContainer) : ViewModel() {
-    val devices: StateFlow<List<Device>> = c.volumes.devices
+class FilesViewModel(private val container: AppContainer) : ViewModel() {
+    val devices: StateFlow<List<Device>> = container.volumes.devices
 
     /** The servers the user added and the MTP devices on the USB port. */
-    val mounts: StateFlow<List<Mount>> = c.remotes.mounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val progress: StateFlow<TransferProgress?> = c.transfers.progress
+    val mounts: StateFlow<List<Mount>> = container.remotes.mounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val progress: StateFlow<TransferProgress?> = container.transfers.progress
 
     // Counts the times the tab came to the front: access may have been granted meanwhile.
     private val looks = MutableStateFlow(0)
 
     /** The well-known folders the phone's own storage really has; read again after anything changed. */
-    val places: StateFlow<List<Pair<Place, String>>> = combine(c.volumes.devices, c.transfers.changes, looks, c.settings.settings.map { it.hiddenPlaces }) { devices, _, _, hidden ->
+    val places: StateFlow<List<Pair<Place, String>>> = combine(container.volumes.devices, container.transfers.changes, looks, container.settings.settings.map { it.hiddenPlaces }) { devices, _, _, hidden ->
         val own = devices.firstOrNull { it.kind == Device.Kind.PHONE }?.volumes?.firstOrNull() ?: return@combine emptyList()
-        Place.entries.filter { it.name !in hidden }.map { it to it.path(own) }.filter { (_, path) -> c.files.stat(path)?.directory == true }
+        Place.entries.filter { it.name !in hidden }.map { it to it.path(own) }.filter { (_, path) -> container.files.stat(path)?.directory == true }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val pinned: StateFlow<List<String>> = c.settings.settings.map { it.pinned }
+    val pinned: StateFlow<List<String>> = container.settings.settings.map { it.pinned }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** What the bin holds: its items by kind and the bytes of all of them; null until read. */
-    val bin: StateFlow<Bin?> = combine(c.volumes.devices, c.transfers.changes, looks) { _, _, _ ->
-        val items = c.trash.entries()
+    val bin: StateFlow<Bin?> = combine(container.volumes.devices, container.transfers.changes, looks) { _, _, _ ->
+        val items = container.trash.entries()
         val folders = items.count { it.node.directory }
         Bin(folders, items.size - folders, items.sumOf { it.bytes })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun refresh() {
-        c.volumes.refresh()
-        c.mtp.refresh()
-        c.purge()
+        container.volumes.refresh()
+        container.mtp.refresh()
+        container.purge()
         looks.value++
     }
 
-    fun display(path: String): String = c.roots.display(path)
+    fun display(path: String): String = container.roots.display(path)
 
-    fun stop() = c.transfers.stop()
+    fun stop() = container.transfers.stop()
 
     /** Asks the user to let the app talk to an MTP device. */
-    fun ask(id: String) = c.mtp.ask(id)
+    fun ask(id: String) = container.mtp.ask(id)
 
-    fun forget(id: String) = c.remotes.forget(id)
+    fun forget(id: String) = container.remotes.forget(id)
 }
 
 @Composable
@@ -345,15 +345,15 @@ fun Device.title(): String = name ?: volumes.singleOrNull()?.label ?: stringReso
 @Composable
 fun UsageBar(free: Long, total: Long) {
     val used = if (total > 0) 1f - free.toFloat() / total else 0f
-    val c = MntTheme.colors
-    val color = c.bright(
+    val colors = MntTheme.colors
+    val color = colors.bright(
         when {
-            used < USAGE_TIGHT -> if (c.isDark) Color(0xFF5FCB72) else Color(0xFF2F9E44)
-            used < USAGE_FULL -> if (c.isDark) Color(0xFFF5C542) else Color(0xFFE0A100)
-            else -> if (c.isDark) Color(0xFFFF7B7E) else Color(0xFFDC3E42)
+            used < USAGE_TIGHT -> if (colors.isDark) Color(0xFF5FCB72) else Color(0xFF2F9E44)
+            used < USAGE_FULL -> if (colors.isDark) Color(0xFFF5C542) else Color(0xFFE0A100)
+            else -> if (colors.isDark) Color(0xFFFF7B7E) else Color(0xFFDC3E42)
         },
     )
-    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(c.chip)) {
+    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(colors.chip)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(used.coerceIn(0f, 1f)).clip(CircleShape).background(color))
     }
 }

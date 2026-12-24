@@ -201,7 +201,7 @@ fun SettingsScreen(
     onPage: (SettingsPage) -> Unit,
     vm: SettingsViewModel = viewModel { (this[APPLICATION_KEY] as MntApp).container.let { SettingsViewModel(it.settings, it.appUpdater, it.backup, it.tiles, it.audioCache, it.thumbnails) } },
 ) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val stored by vm.settings.collectAsStateWithLifecycle()
     val update by vm.updater.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -253,18 +253,18 @@ fun SettingsScreen(
             Group {
                 GroupRow(
                     stringResource(R.string.settings_version),
-                    subtitle = when (val s = update) {
+                    subtitle = when (val current = update) {
                         AppUpdateState.Idle -> if (vm.updater.supported) stringResource(R.string.app_update_check) else stringResource(R.string.app_update_dev)
                         AppUpdateState.Checking -> stringResource(R.string.app_update_checking)
                         AppUpdateState.UpToDate -> stringResource(R.string.app_update_latest)
                         AppUpdateState.Failed -> stringResource(R.string.app_update_failed)
-                        is AppUpdateState.Available -> stringResource(R.string.app_update_available, s.release.version)
-                        is AppUpdateState.Downloading -> stringResource(R.string.app_update_downloading, (s.progress * 100).toInt())
+                        is AppUpdateState.Available -> stringResource(R.string.app_update_available, current.release.version)
+                        is AppUpdateState.Downloading -> stringResource(R.string.app_update_downloading, (current.progress * 100).toInt())
                     },
                     value = vm.updater.current,
-                    onClick = when (val s = update) {
+                    onClick = when (val current = update) {
                         AppUpdateState.Checking, is AppUpdateState.Downloading -> null
-                        is AppUpdateState.Available -> ({ release = s.release })
+                        is AppUpdateState.Available -> ({ release = current.release })
                         else -> if (vm.updater.supported) vm.updater::checkNow else null
                     },
                 )
@@ -279,17 +279,17 @@ fun SettingsScreen(
         }
     }
 
-    release?.let { r ->
-        GroupSheet(stringResource(R.string.app_update_available, r.version), onDismiss = { release = null }) { pick ->
-            if (r.notes.isNotEmpty()) {
+    release?.let { found ->
+        GroupSheet(stringResource(R.string.app_update_available, found.version), onDismiss = { release = null }) { pick ->
+            if (found.notes.isNotEmpty()) {
                 Text(
-                    r.notes,
-                    color = c.muted,
+                    found.notes,
+                    color = colors.muted,
                     fontSize = 14.sp,
                     modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(start = 4.dp, end = 4.dp, bottom = 14.dp),
                 )
             }
-            Group { GroupRow(stringResource(R.string.app_update_install), onClick = { pick { vm.updater.install(r) } }) }
+            Group { GroupRow(stringResource(R.string.app_update_install), onClick = { pick { vm.updater.install(found) } }) }
         }
     }
 }
@@ -521,15 +521,18 @@ private fun Caches(vm: SettingsViewModel) {
 
 @Composable
 private fun BackupPage(title: String, vm: SettingsViewModel, onBack: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val context = LocalContext.current
     val resources = LocalResources.current
     // Where a backup goes and where it comes from is the user's pick in the system file picker.
     var sheet by rememberSaveable { mutableStateOf<BackupSheet?>(null) }
     var password by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf<Uri?>(null) }
-    var locked by remember { mutableStateOf(false) }
-    var overwrite by remember { mutableStateOf(false) }
+    // The app may be killed while the picker is up; the password is not kept then, only that there was one.
+    var sealed by rememberSaveable { mutableStateOf(false) }
+    var target by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var source by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var locked by rememberSaveable { mutableStateOf(false) }
+    var overwrite by rememberSaveable { mutableStateOf(false) }
     fun toast(text: Int) = Toast.makeText(context, resources.getString(text), Toast.LENGTH_SHORT).show()
     fun restored(outcome: RestoreOutcome) {
         toast(
@@ -542,9 +545,21 @@ private fun BackupPage(title: String, vm: SettingsViewModel, onBack: () -> Unit)
         // A mistyped password is asked for again, for the same file.
         if (outcome == RestoreOutcome.WRONG_PASSWORD) sheet = BackupSheet.RESTORE
     }
-    val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) vm.saveBackup(uri, password) { toast(if (it) R.string.backup_saved else R.string.backup_save_failed) }
+    fun save(uri: Uri) {
+        vm.saveBackup(uri, password) { toast(if (it) R.string.backup_saved else R.string.backup_save_failed) }
         password = ""
+        target = null
+    }
+    val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        when {
+            uri == null -> password = ""
+            // The password is gone: it is asked for again, for the same file, rather than saving without one.
+            sealed && password.isEmpty() -> {
+                target = uri
+                sheet = BackupSheet.SAVE
+            }
+            else -> save(uri)
+        }
     }
     val restoreFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -573,17 +588,26 @@ private fun BackupPage(title: String, vm: SettingsViewModel, onBack: () -> Unit)
         }
     }
     when (sheet) {
-        BackupSheet.SAVE -> GroupSheet(stringResource(R.string.settings_backup_save), onDismiss = { sheet = null }) { pick ->
-            Text(stringResource(R.string.backup_password_note), color = c.muted, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 14.dp))
+        BackupSheet.SAVE -> GroupSheet(stringResource(R.string.settings_backup_save), onDismiss = { sheet = null; target = null }) { pick ->
+            Text(stringResource(R.string.backup_password_note), color = colors.muted, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 14.dp))
             PasswordField(password) { password = it }
             Group(Modifier.padding(top = 12.dp)) {
-                GroupRow(stringResource(R.string.backup_save_pick), onClick = { pick { saveTo.launch(backupName()) } })
+                val chosen = target
+                GroupRow(
+                    stringResource(if (chosen == null) R.string.backup_save_pick else R.string.settings_backup_save),
+                    onClick = {
+                        pick {
+                            sealed = password.isNotEmpty()
+                            if (chosen == null) saveTo.launch(backupName()) else save(chosen)
+                        }
+                    },
+                )
             }
         }
         BackupSheet.RESTORE -> GroupSheet(stringResource(R.string.settings_backup_restore), onDismiss = { sheet = null }) { pick ->
             var typed by remember { mutableStateOf("") }
             if (locked) {
-                Text(stringResource(R.string.backup_encrypted), color = c.muted, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 14.dp))
+                Text(stringResource(R.string.backup_encrypted), color = colors.muted, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 14.dp))
                 PasswordField(typed) { typed = it }
             }
             Group(Modifier.padding(top = if (locked) 12.dp else 0.dp)) {
@@ -604,7 +628,7 @@ private enum class VideoPicker { RATE, SKIP, TURN, RESUME, BUTTONS, AUDIO, SUBTI
 @Composable
 private fun MediaPage(title: String, settings: AppSettings?, vm: SettingsViewModel, onBack: () -> Unit) {
     var picking by rememberSaveable { mutableStateOf<VideoPicker?>(null) }
-    val v = settings?.video
+    val video = settings?.video
     fun set(change: (VideoSettings) -> VideoSettings) = vm.setVideo(change)
     val fileOwn = stringResource(R.string.settings_video_file_language)
     val off = stringResource(R.string.video_off)
@@ -614,66 +638,66 @@ private fun MediaPage(title: String, settings: AppSettings?, vm: SettingsViewMod
         else -> LANGUAGES.firstOrNull { it.first == tag }?.second ?: tag
     }
     DetailScreen(title, onBack) {
-        if (settings == null || v == null) return@DetailScreen
+        if (settings == null || video == null) return@DetailScreen
         Group {
             SwitchRow(stringResource(R.string.settings_waves), stringResource(R.string.settings_waves_hint), settings.waves, vm::setWaves)
         }
         Group {
-            GroupRow(stringResource(R.string.settings_video_rate), subtitle = stringResource(R.string.settings_video_rate_hint), value = stringResource(RATES.getValue(v.frameRate)), onClick = { picking = VideoPicker.RATE })
+            GroupRow(stringResource(R.string.settings_video_rate), subtitle = stringResource(R.string.settings_video_rate_hint), value = stringResource(RATES.getValue(video.frameRate)), onClick = { picking = VideoPicker.RATE })
             GroupDivider()
-            GroupRow(stringResource(R.string.settings_video_turn), value = stringResource(TURNS.getValue(v.turn)), onClick = { picking = VideoPicker.TURN })
+            GroupRow(stringResource(R.string.settings_video_turn), value = stringResource(TURNS.getValue(video.turn)), onClick = { picking = VideoPicker.TURN })
             GroupDivider()
-            SwitchRow(stringResource(R.string.settings_video_status), stringResource(R.string.settings_video_status_hint), v.statusBar) { on -> set { it.copy(statusBar = on) } }
+            SwitchRow(stringResource(R.string.settings_video_status), stringResource(R.string.settings_video_status_hint), video.statusBar) { on -> set { it.copy(statusBar = on) } }
             GroupDivider()
-            SwitchRow(stringResource(R.string.settings_video_pip), stringResource(R.string.settings_video_pip_hint), v.pip) { on -> set { it.copy(pip = on) } }
+            SwitchRow(stringResource(R.string.settings_video_pip), stringResource(R.string.settings_video_pip_hint), video.pip) { on -> set { it.copy(pip = on) } }
         }
         Group {
-            GroupRow(stringResource(R.string.settings_video_skip), value = stringResource(R.string.video_seconds, v.skipSeconds), onClick = { picking = VideoPicker.SKIP })
+            GroupRow(stringResource(R.string.settings_video_skip), value = stringResource(R.string.video_seconds, video.skipSeconds), onClick = { picking = VideoPicker.SKIP })
             GroupDivider()
-            SwitchRow(stringResource(R.string.settings_video_brightness), stringResource(R.string.settings_video_brightness_hint), v.swipeBrightness) { on -> set { it.copy(swipeBrightness = on) } }
+            SwitchRow(stringResource(R.string.settings_video_brightness), stringResource(R.string.settings_video_brightness_hint), video.swipeBrightness) { on -> set { it.copy(swipeBrightness = on) } }
             GroupDivider()
-            SwitchRow(stringResource(R.string.settings_video_volume), stringResource(R.string.settings_video_volume_hint), v.swipeVolume) { on -> set { it.copy(swipeVolume = on) } }
+            SwitchRow(stringResource(R.string.settings_video_volume), stringResource(R.string.settings_video_volume_hint), video.swipeVolume) { on -> set { it.copy(swipeVolume = on) } }
             GroupDivider()
-            SwitchRow(stringResource(R.string.settings_video_seek), stringResource(R.string.settings_video_seek_hint), v.swipeSeek) { on -> set { it.copy(swipeSeek = on) } }
+            SwitchRow(stringResource(R.string.settings_video_seek), stringResource(R.string.settings_video_seek_hint), video.swipeSeek) { on -> set { it.copy(swipeSeek = on) } }
         }
         Group {
-            GroupRow(stringResource(R.string.settings_video_resume), subtitle = stringResource(R.string.settings_video_resume_hint), value = stringResource(RESUMING.getValue(v.resume)), onClick = { picking = VideoPicker.RESUME })
+            GroupRow(stringResource(R.string.settings_video_resume), subtitle = stringResource(R.string.settings_video_resume_hint), value = stringResource(RESUMING.getValue(video.resume)), onClick = { picking = VideoPicker.RESUME })
             GroupDivider()
-            SwitchRow(stringResource(R.string.settings_video_next), stringResource(R.string.settings_video_next_hint), v.playNext) { on -> set { it.copy(playNext = on) } }
+            SwitchRow(stringResource(R.string.settings_video_next), stringResource(R.string.settings_video_next_hint), video.playNext) { on -> set { it.copy(playNext = on) } }
             GroupDivider()
-            GroupRow(stringResource(R.string.settings_video_buttons), subtitle = stringResource(R.string.settings_video_buttons_hint), value = stringResource(BUTTONS.getValue(v.buttons)), onClick = { picking = VideoPicker.BUTTONS })
+            GroupRow(stringResource(R.string.settings_video_buttons), subtitle = stringResource(R.string.settings_video_buttons_hint), value = stringResource(BUTTONS.getValue(video.buttons)), onClick = { picking = VideoPicker.BUTTONS })
         }
         Group {
-            GroupRow(stringResource(R.string.settings_video_audio), value = languageName(v.audioLanguage), onClick = { picking = VideoPicker.AUDIO })
+            GroupRow(stringResource(R.string.settings_video_audio), value = languageName(video.audioLanguage), onClick = { picking = VideoPicker.AUDIO })
             GroupDivider()
-            GroupRow(stringResource(R.string.settings_video_subtitles), value = languageName(v.subtitleLanguage), onClick = { picking = VideoPicker.SUBTITLES })
+            GroupRow(stringResource(R.string.settings_video_subtitles), value = languageName(video.subtitleLanguage), onClick = { picking = VideoPicker.SUBTITLES })
             GroupDivider()
-            GroupRow(stringResource(R.string.settings_video_size), value = stringResource(SIZES.getValue(v.subtitleSize)), onClick = { picking = VideoPicker.SIZE })
+            GroupRow(stringResource(R.string.settings_video_size), value = stringResource(SIZES.getValue(video.subtitleSize)), onClick = { picking = VideoPicker.SIZE })
             GroupDivider()
-            GroupRow(stringResource(R.string.settings_video_position), value = stringResource(POSITIONS.getValue(v.subtitlePosition)), onClick = { picking = VideoPicker.POSITION })
+            GroupRow(stringResource(R.string.settings_video_position), value = stringResource(POSITIONS.getValue(video.subtitlePosition)), onClick = { picking = VideoPicker.POSITION })
             GroupDivider()
-            GroupRow(stringResource(R.string.settings_video_color), value = stringResource(COLORS.getValue(v.subtitleColor)), onClick = { picking = VideoPicker.COLOR })
+            GroupRow(stringResource(R.string.settings_video_color), value = stringResource(COLORS.getValue(video.subtitleColor)), onClick = { picking = VideoPicker.COLOR })
             GroupDivider()
-            GroupRow(stringResource(R.string.settings_video_background), value = stringResource(BACKGROUNDS.getValue(v.subtitleBackground)), onClick = { picking = VideoPicker.BACKGROUND })
+            GroupRow(stringResource(R.string.settings_video_background), value = stringResource(BACKGROUNDS.getValue(video.subtitleBackground)), onClick = { picking = VideoPicker.BACKGROUND })
             GroupDivider()
-            GroupRow(stringResource(R.string.settings_video_encoding), value = stringResource(ENCODINGS.getValue(v.subtitleEncoding)), onClick = { picking = VideoPicker.ENCODING })
+            GroupRow(stringResource(R.string.settings_video_encoding), value = stringResource(ENCODINGS.getValue(video.subtitleEncoding)), onClick = { picking = VideoPicker.ENCODING })
         }
     }
-    if (v == null) return
+    if (video == null) return
     val dismiss = { picking = null }
     when (picking) {
-        VideoPicker.RATE -> ChoiceSheet(stringResource(R.string.settings_video_rate), FrameRate.entries.map { it to stringResource(RATES.getValue(it)) }, v.frameRate, { r -> set { it.copy(frameRate = r) } }, dismiss)
-        VideoPicker.TURN -> ChoiceSheet(stringResource(R.string.settings_video_turn), Turn.entries.map { it to stringResource(TURNS.getValue(it)) }, v.turn, { t -> set { it.copy(turn = t) } }, dismiss)
-        VideoPicker.RESUME -> ChoiceSheet(stringResource(R.string.settings_video_resume), Resuming.entries.map { it to stringResource(RESUMING.getValue(it)) }, v.resume, { r -> set { it.copy(resume = r) } }, dismiss)
-        VideoPicker.BUTTONS -> ChoiceSheet(stringResource(R.string.settings_video_buttons), Buttons.entries.map { it to stringResource(BUTTONS.getValue(it)) }, v.buttons, { b -> set { it.copy(buttons = b) } }, dismiss)
-        VideoPicker.SKIP -> ChoiceSheet(stringResource(R.string.settings_video_skip), VideoSettings.SKIPS.map { it to stringResource(R.string.video_seconds, it) }, v.skipSeconds, { n -> set { it.copy(skipSeconds = n) } }, dismiss)
-        VideoPicker.AUDIO -> ChoiceSheet(stringResource(R.string.settings_video_audio), (listOf("") + LANGUAGES.map { it.first }).map { it to languageName(it) }, v.audioLanguage, { l -> set { it.copy(audioLanguage = l) } }, dismiss)
-        VideoPicker.SUBTITLES -> ChoiceSheet(stringResource(R.string.settings_video_subtitles), (listOf("", VideoSettings.OFF) + LANGUAGES.map { it.first }).map { it to languageName(it) }, v.subtitleLanguage, { l -> set { it.copy(subtitleLanguage = l) } }, dismiss)
-        VideoPicker.SIZE -> ChoiceSheet(stringResource(R.string.settings_video_size), SubtitleSize.entries.map { it to stringResource(SIZES.getValue(it)) }, v.subtitleSize, { z -> set { it.copy(subtitleSize = z) } }, dismiss)
-        VideoPicker.POSITION -> ChoiceSheet(stringResource(R.string.settings_video_position), SubtitlePosition.entries.map { it to stringResource(POSITIONS.getValue(it)) }, v.subtitlePosition, { p -> set { it.copy(subtitlePosition = p) } }, dismiss)
-        VideoPicker.COLOR -> ChoiceSheet(stringResource(R.string.settings_video_color), SubtitleColor.entries.map { it to stringResource(COLORS.getValue(it)) }, v.subtitleColor, { k -> set { it.copy(subtitleColor = k) } }, dismiss)
-        VideoPicker.BACKGROUND -> ChoiceSheet(stringResource(R.string.settings_video_background), SubtitleBackground.entries.map { it to stringResource(BACKGROUNDS.getValue(it)) }, v.subtitleBackground, { b -> set { it.copy(subtitleBackground = b) } }, dismiss)
-        VideoPicker.ENCODING -> ChoiceSheet(stringResource(R.string.settings_video_encoding), SubtitleEncoding.entries.map { it to stringResource(ENCODINGS.getValue(it)) }, v.subtitleEncoding, { e -> set { it.copy(subtitleEncoding = e) } }, dismiss)
+        VideoPicker.RATE -> ChoiceSheet(stringResource(R.string.settings_video_rate), FrameRate.entries.map { it to stringResource(RATES.getValue(it)) }, video.frameRate, { chosen -> set { it.copy(frameRate = chosen) } }, dismiss)
+        VideoPicker.TURN -> ChoiceSheet(stringResource(R.string.settings_video_turn), Turn.entries.map { it to stringResource(TURNS.getValue(it)) }, video.turn, { chosen -> set { it.copy(turn = chosen) } }, dismiss)
+        VideoPicker.RESUME -> ChoiceSheet(stringResource(R.string.settings_video_resume), Resuming.entries.map { it to stringResource(RESUMING.getValue(it)) }, video.resume, { chosen -> set { it.copy(resume = chosen) } }, dismiss)
+        VideoPicker.BUTTONS -> ChoiceSheet(stringResource(R.string.settings_video_buttons), Buttons.entries.map { it to stringResource(BUTTONS.getValue(it)) }, video.buttons, { chosen -> set { it.copy(buttons = chosen) } }, dismiss)
+        VideoPicker.SKIP -> ChoiceSheet(stringResource(R.string.settings_video_skip), VideoSettings.SKIPS.map { it to stringResource(R.string.video_seconds, it) }, video.skipSeconds, { chosen -> set { it.copy(skipSeconds = chosen) } }, dismiss)
+        VideoPicker.AUDIO -> ChoiceSheet(stringResource(R.string.settings_video_audio), (listOf("") + LANGUAGES.map { it.first }).map { it to languageName(it) }, video.audioLanguage, { chosen -> set { it.copy(audioLanguage = chosen) } }, dismiss)
+        VideoPicker.SUBTITLES -> ChoiceSheet(stringResource(R.string.settings_video_subtitles), (listOf("", VideoSettings.OFF) + LANGUAGES.map { it.first }).map { it to languageName(it) }, video.subtitleLanguage, { chosen -> set { it.copy(subtitleLanguage = chosen) } }, dismiss)
+        VideoPicker.SIZE -> ChoiceSheet(stringResource(R.string.settings_video_size), SubtitleSize.entries.map { it to stringResource(SIZES.getValue(it)) }, video.subtitleSize, { chosen -> set { it.copy(subtitleSize = chosen) } }, dismiss)
+        VideoPicker.POSITION -> ChoiceSheet(stringResource(R.string.settings_video_position), SubtitlePosition.entries.map { it to stringResource(POSITIONS.getValue(it)) }, video.subtitlePosition, { chosen -> set { it.copy(subtitlePosition = chosen) } }, dismiss)
+        VideoPicker.COLOR -> ChoiceSheet(stringResource(R.string.settings_video_color), SubtitleColor.entries.map { it to stringResource(COLORS.getValue(it)) }, video.subtitleColor, { chosen -> set { it.copy(subtitleColor = chosen) } }, dismiss)
+        VideoPicker.BACKGROUND -> ChoiceSheet(stringResource(R.string.settings_video_background), SubtitleBackground.entries.map { it to stringResource(BACKGROUNDS.getValue(it)) }, video.subtitleBackground, { chosen -> set { it.copy(subtitleBackground = chosen) } }, dismiss)
+        VideoPicker.ENCODING -> ChoiceSheet(stringResource(R.string.settings_video_encoding), SubtitleEncoding.entries.map { it to stringResource(ENCODINGS.getValue(it)) }, video.subtitleEncoding, { chosen -> set { it.copy(subtitleEncoding = chosen) } }, dismiss)
         null -> Unit
     }
 }

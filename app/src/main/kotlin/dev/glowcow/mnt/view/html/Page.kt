@@ -77,7 +77,7 @@ object Page {
             append("</head><body class=\"paged").append(if (book) " book" else "").append("\"><div id=\"pages\"><div class=\"pg\">")
             val dressed = !book && running != null
             if (dressed) {
-                append("<div class=\"hd\">").append(running!!.header).append("</div><div class=\"ft\">").append(running.footer).append("</div>")
+                append("<div class=\"hd\">").append(running.header).append("</div><div class=\"ft\">").append(running.footer).append("</div>")
                 running.firstHeader?.let { append("<div class=\"hd hd1\">").append(it).append("</div>") }
                 running.firstFooter?.let { append("<div class=\"ft ft1\">").append(it).append("</div>") }
             }
@@ -340,13 +340,13 @@ fit();addEventListener('resize',fit);pages.classList.add('ready')};
 
     fun escape(text: String): String {
         val out = StringBuilder(text.length + 16)
-        for (c in text) {
-            when (c) {
+        for (char in text) {
+            when (char) {
                 '<' -> out.append("&lt;")
                 '>' -> out.append("&gt;")
                 '&' -> out.append("&amp;")
                 '"' -> out.append("&quot;")
-                else -> out.append(c)
+                else -> out.append(char)
             }
         }
         return out.toString()

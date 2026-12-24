@@ -122,9 +122,9 @@ class Playback(private val context: Context, private val files: FileStore, priva
     /** Plays the tracks of the folder [path] lies in, in its order, from that one. */
     fun playFolder(path: String) {
         scope.launch {
-            val s = settings.settings.first()
+            val current = settings.settings.first()
             val nodes = files.list(Paths.parent(path)) ?: listOfNotNull(files.stat(path))
-            val found = Listing.arrange(nodes.filter { !it.directory && Sounds.plays(it.name) }, s.sortBy, s.sortDescending, s.showHidden)
+            val found = Listing.arrange(nodes.filter { !it.directory && Sounds.plays(it.name) }, current.sortBy, current.sortDescending, current.showHidden)
             val list = found.ifEmpty { listOfNotNull(files.stat(path)) }
             val cover = Sounds.cover(nodes)
             play(list.map { Sounds.item(it.path, cover) }, list.indexOfFirst { it.path == path }.coerceAtLeast(0))
@@ -198,13 +198,13 @@ class Playback(private val context: Context, private val files: FileStore, priva
     fun volumeBy(steps: Int) = turnTo(volume + steps * VOLUME_STEP)
 
     fun turnTo(to: Int) {
-        val v = to.coerceIn(0, volumeMax.coerceAtLeast(0))
+        val level = to.coerceIn(0, volumeMax.coerceAtLeast(0))
         // Shown at once; the player's own word, a moment late, would pull the slider back.
-        volume = v
+        volume = level
         volumeSetAt = SystemClock.elapsedRealtime()
         volumeAsked++
         // Straight to the player: a controller that connected while the phone played drops volume commands for good.
-        turner?.invoke(v)
+        turner?.invoke(level)
     }
 
     fun show() {

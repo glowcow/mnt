@@ -23,8 +23,8 @@ object NativePictures {
     /** The RAW data developed at half size, upright, in sRGB, as RGBA, LibRaw allowed [memoryMb] for it. */
     @JvmStatic external fun rawDevelop(path: String, memoryMb: Int, facts: LongArray): ByteArray?
 
-    /** Make, model, lens, software, artist; [numbers] get ISO, shutter, f-number, focal length, time, latitude, longitude, altitude, width, height. */
-    @JvmStatic external fun rawFacts(path: String, numbers: DoubleArray): Array<String?>?
+    /** Make, model, lens, software, artist, as the bytes in the file; [numbers] get ISO, shutter, f-number, focal length, time, latitude, longitude, altitude, width, height. */
+    @JvmStatic external fun rawFacts(path: String, numbers: DoubleArray): Array<ByteArray?>?
 
     /** A JPEG XL picture, upright, its long side at most [maxSide], as RGBA. */
     @JvmStatic external fun jxl(data: ByteArray, maxSide: Int, facts: LongArray): ByteArray?

@@ -71,22 +71,22 @@ import dev.glowcow.mnt.ui.theme.inked
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QueueSheet(playback: Playback, onDismiss: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val order = playback.order
     val place = order.indexOf(playback.index)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.groupBg) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.groupBg) {
         // A sheet is a window of its own, and a window shows Display P3 only when asked to.
         val view = LocalView.current
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.colorMode = ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT }
         Column(Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.player_queue), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.weight(1f))
-                if (place >= 0) Text(stringResource(R.string.viewer_part, place + 1, playback.tracks.size), fontSize = 14.sp, color = c.muted)
+                Text(stringResource(R.string.player_queue), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text, modifier = Modifier.weight(1f))
+                if (place >= 0) Text(stringResource(R.string.viewer_part, place + 1, playback.tracks.size), fontSize = 14.sp, color = colors.muted)
             }
             val list = rememberLazyListState(initialFirstVisibleItemIndex = (place - 2).coerceAtLeast(0))
             val tall = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.7f
             LazyColumn(
-                Modifier.fillMaxWidth().heightIn(max = tall).clip(RoundedCornerShape(20.dp)).background(c.group),
+                Modifier.fillMaxWidth().heightIn(max = tall).clip(RoundedCornerShape(20.dp)).background(colors.group),
                 state = list,
                 contentPadding = PaddingValues(vertical = 4.dp),
             ) {
@@ -102,10 +102,10 @@ internal fun QueueSheet(playback: Playback, onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(name, color = if (now) c.accent else c.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (now) Modifier.inked(c.accent) else Modifier)
-                            by?.let { Text(it, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Text(name, color = if (now) colors.accent else colors.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (now) Modifier.inked(colors.accent) else Modifier)
+                            by?.let { Text(it, color = colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
-                        (playback.duration.takeIf { now && it > 0 } ?: tag?.duration)?.let { Text(clock(it), color = c.muted, fontSize = 13.sp, style = TextStyle(fontFeatureSettings = "tnum")) }
+                        (playback.duration.takeIf { now && it > 0 } ?: tag?.duration)?.let { Text(clock(it), color = colors.muted, fontSize = 13.sp, style = TextStyle(fontFeatureSettings = "tnum")) }
                     }
                 }
             }
@@ -153,7 +153,7 @@ internal fun DetailsSheet(playback: Playback, onDismiss: () -> Unit) {
  */
 @Composable
 internal fun CastSheet(onDismiss: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val context = LocalContext.current
     val casting = context.container.casting
     val network = rememberLocalNetwork()
@@ -163,7 +163,7 @@ internal fun CastSheet(onDismiss: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val phone = remember { phoneName(context) }
             Place(stringResource(R.string.player_this_phone), phone, chosen = target == null, onClick = { pick { casting.use(null) } }) {
-                Icon(MntIcons.Phone, null, tint = c.text, modifier = Modifier.size(24.dp))
+                Icon(MntIcons.Phone, null, tint = colors.text, modifier = Modifier.size(24.dp))
             }
             for (renderer in casting.renderers) {
                 Place(renderer.title, renderer.maker, chosen = target?.id == renderer.id, onClick = { pick { casting.use(renderer) } }) {
@@ -172,7 +172,7 @@ internal fun CastSheet(onDismiss: () -> Unit) {
                     if (shown != null) {
                         Image(shown, null, Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Fit)
                     } else {
-                        Icon(MntIcons.Speaker, null, tint = c.text, modifier = Modifier.size(24.dp))
+                        Icon(MntIcons.Speaker, null, tint = colors.text, modifier = Modifier.size(24.dp))
                     }
                 }
             }
@@ -182,19 +182,19 @@ internal fun CastSheet(onDismiss: () -> Unit) {
             casting.renderers.isEmpty() -> R.string.player_none_found
             else -> null
         }
-        note?.let { Text(stringResource(it), color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 10.dp)) }
+        note?.let { Text(stringResource(it), color = colors.muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 10.dp)) }
     }
 }
 
 // A card of a place to play on: a 40 dp picture, the name, who made it; the one playing on the accent's tint, with the check.
 @Composable
 private fun Place(title: String, subtitle: String?, chosen: Boolean, onClick: () -> Unit, picture: @Composable () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (chosen) c.accent.copy(alpha = CHOSEN).compositeOver(c.group) else c.group)
+            .background(if (chosen) colors.accent.copy(alpha = CHOSEN).compositeOver(colors.group) else colors.group)
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 64.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -203,8 +203,8 @@ private fun Place(title: String, subtitle: String?, chosen: Boolean, onClick: ()
     ) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { picture() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text(title, color = colors.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, color = colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         if (chosen) Check()
     }
@@ -214,8 +214,8 @@ private const val CHOSEN = 0.16f
 
 @Composable
 private fun Check() {
-    val c = MntTheme.colors
-    Icon(MntIcons.Check, null, tint = c.accent, modifier = Modifier.size(20.dp).inked(c.accent))
+    val colors = MntTheme.colors
+    Icon(MntIcons.Check, null, tint = colors.accent, modifier = Modifier.size(20.dp).inked(colors.accent))
 }
 
 /** What the phone is called: the name its owner gave it, else its model. */

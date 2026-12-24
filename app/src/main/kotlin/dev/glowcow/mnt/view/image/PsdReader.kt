@@ -16,8 +16,8 @@ object PsdReader {
     class Decoded(val rgba: ByteArray, val width: Int, val height: Int, val alpha: Boolean, val step: Int, val fullWidth: Int, val fullHeight: Int)
 
     fun open(file: File, maxSide: Int): Picture {
-        val d = decode(file, maxSide)
-        return Picture(bitmapOf(d.rgba, d.width, d.height, d.alpha), d.step, d.fullWidth, d.fullHeight)
+        val decoded = decode(file, maxSide)
+        return Picture(bitmapOf(decoded.rgba, decoded.width, decoded.height, decoded.alpha), decoded.step, decoded.fullWidth, decoded.fullHeight)
     }
 
     fun decode(file: File, maxSide: Int): Decoded {
@@ -55,71 +55,71 @@ object PsdReader {
             // With runs, every row of every channel has its length up front.
             val lengths = if (compression == 1) IntArray(channels * height) { if (big) input.readInt() else input.readUnsignedShort() } else null
             val packed = ByteArray(width * bytesPerSample * 2 + 2)
-            for (c in 0 until channels) {
+            for (channel in 0 until channels) {
                 for (y in 0 until height) {
                     if (lengths != null) {
-                        val n = lengths[c * height + y]
-                        if (n > packed.size) throw IOException("A row of the file is damaged")
-                        input.readFully(packed, 0, n)
-                        unpack(packed, n, row)
+                        val length = lengths[channel * height + y]
+                        if (length > packed.size) throw IOException("A row of the file is damaged")
+                        input.readFully(packed, 0, length)
+                        unpack(packed, length, row)
                     } else {
                         input.readFully(row)
                     }
-                    if (c >= kept || y % step != 0 || y / step >= outH) continue
-                    val plane = planes[c]
+                    if (channel >= kept || y % step != 0 || y / step >= outH) continue
+                    val plane = planes[channel]
                     val at = (y / step) * outW
                     for (x in 0 until outW) plane[at + x] = row[x * step * bytesPerSample]
                 }
-                if (c + 1 >= kept) break
+                if (channel + 1 >= kept) break
             }
             val rgba = ByteArray(outW * outH * 4)
             for (i in 0 until outW * outH) {
-                var r: Int
-                var g: Int
-                var b: Int
+                var red: Int
+                var green: Int
+                var blue: Int
                 when (mode) {
                     MODE_RGB -> {
-                        r = planes[0][i].u(); g = planes[1][i].u(); b = planes[2][i].u()
+                        red = planes[0][i].unsigned(); green = planes[1][i].unsigned(); blue = planes[2][i].unsigned()
                     }
                     // Photoshop keeps CMYK inverted: 255 is no ink.
                     MODE_CMYK -> {
-                        val k = planes[3][i].u()
-                        r = planes[0][i].u() * k / 255; g = planes[1][i].u() * k / 255; b = planes[2][i].u() * k / 255
+                        val black = planes[3][i].unsigned()
+                        red = planes[0][i].unsigned() * black / 255; green = planes[1][i].unsigned() * black / 255; blue = planes[2][i].unsigned() * black / 255
                     }
                     MODE_INDEXED -> {
-                        val p = planes[0][i].u()
-                        r = palette.getOrElse(p) { 0 }.u(); g = palette.getOrElse(256 + p) { 0 }.u(); b = palette.getOrElse(512 + p) { 0 }.u()
+                        val index = planes[0][i].unsigned()
+                        red = palette.getOrElse(index) { 0 }.unsigned(); green = palette.getOrElse(256 + index) { 0 }.unsigned(); blue = palette.getOrElse(512 + index) { 0 }.unsigned()
                     }
                     else -> {
-                        r = planes[0][i].u(); g = r; b = r
+                        red = planes[0][i].unsigned(); green = red; blue = red
                     }
                 }
-                val a = if (alpha) planes[kept - 1][i].u() else 255
-                rgba[i * 4] = (r * a / 255).toByte()
-                rgba[i * 4 + 1] = (g * a / 255).toByte()
-                rgba[i * 4 + 2] = (b * a / 255).toByte()
-                rgba[i * 4 + 3] = a.toByte()
+                val opacity = if (alpha) planes[kept - 1][i].unsigned() else 255
+                rgba[i * 4] = (red * opacity / 255).toByte()
+                rgba[i * 4 + 1] = (green * opacity / 255).toByte()
+                rgba[i * 4 + 2] = (blue * opacity / 255).toByte()
+                rgba[i * 4 + 3] = opacity.toByte()
             }
             return Decoded(rgba, outW, outH, alpha, step, width, height)
         }
     }
 
     // PackBits: a count below 128 copies that many and one, above it repeats the next byte 257 less that many times.
-    private fun unpack(src: ByteArray, n: Int, dst: ByteArray) {
+    private fun unpack(src: ByteArray, length: Int, dst: ByteArray) {
         var i = 0
-        var o = 0
-        while (i < n && o < dst.size) {
+        var out = 0
+        while (i < length && out < dst.size) {
             val count = src[i++].toInt()
             if (count >= 0) {
-                val len = minOf(count + 1, dst.size - o, n - i)
-                System.arraycopy(src, i, dst, o, len)
+                val len = minOf(count + 1, dst.size - out, length - i)
+                System.arraycopy(src, i, dst, out, len)
                 i += count + 1
-                o += len
+                out += len
             } else if (count != -128) {
-                val len = minOf(1 - count, dst.size - o)
-                val v = src.getOrElse(i++) { 0 }
-                dst.fill(v, o, o + len)
-                o += len
+                val len = minOf(1 - count, dst.size - out)
+                val header = src.getOrElse(i++) { 0 }
+                dst.fill(header, out, out + len)
+                out += len
             }
         }
     }
@@ -130,8 +130,8 @@ object PsdReader {
         return step
     }
 
-    private fun DataInputStream.skipFully(n: Long) {
-        var left = n
+    private fun DataInputStream.skipFully(count: Long) {
+        var left = count
         while (left > 0) {
             val skipped = skip(left)
             if (skipped <= 0) {
@@ -143,7 +143,7 @@ object PsdReader {
         }
     }
 
-    private fun Byte.u(): Int = toInt() and 0xFF
+    private fun Byte.unsigned(): Int = toInt() and 0xFF
 
     private const val SIGNATURE = 0x38425053
     private const val MODE_BITMAP = 0

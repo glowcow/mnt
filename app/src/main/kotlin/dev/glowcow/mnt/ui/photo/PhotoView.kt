@@ -84,23 +84,23 @@ class ZoomState {
 
     val zoomed: Boolean get() = zoom > 1.01f
 
-    fun clamp(o: Offset, z: Float = zoom): Offset {
-        val roomX = max(0f, (width * fit * z - viewport.width) / 2)
-        val roomY = max(0f, (height * fit * z - viewport.height) / 2)
-        return Offset(o.x.coerceIn(-roomX, roomX), o.y.coerceIn(-roomY, roomY))
+    fun clamp(wanted: Offset, scale: Float = zoom): Offset {
+        val roomX = max(0f, (width * fit * scale - viewport.width) / 2)
+        val roomY = max(0f, (height * fit * scale - viewport.height) / 2)
+        return Offset(wanted.x.coerceIn(-roomX, roomX), wanted.y.coerceIn(-roomY, roomY))
     }
 
     /** Grows by [factor] round [centroid], a point of the page, which stays where it is. */
     fun zoomBy(factor: Float, centroid: Offset) {
-        val z = (zoom * factor).coerceIn(1f, maxZoom)
-        offset = clamp(around(centroid, z), z)
-        zoom = z
+        val scale = (zoom * factor).coerceIn(1f, maxZoom)
+        offset = clamp(around(centroid, scale), scale)
+        zoom = scale
     }
 
     // Where the middle goes when the picture grows to [z] round [point].
-    fun around(point: Offset, z: Float): Offset {
-        val c = point - Offset(viewport.width / 2f, viewport.height / 2f)
-        return c - (c - offset) * (z / zoom)
+    fun around(point: Offset, scale: Float): Offset {
+        val fromCentre = point - Offset(viewport.width / 2f, viewport.height / 2f)
+        return fromCentre - (fromCentre - offset) * (scale / zoom)
     }
 
     fun reset() {
@@ -120,9 +120,9 @@ class ZoomState {
 
     /** The upright picture onto the page. */
     fun matrix(): Matrix = Matrix().apply {
-        val s = fit * zoom
+        val scale = fit * zoom
         setTranslate(-width / 2, -height / 2)
-        postScale(s, s)
+        postScale(scale, scale)
         postTranslate(viewport.width / 2f + offset.x, viewport.height / 2f + offset.y)
     }
 
@@ -130,10 +130,10 @@ class ZoomState {
     fun visible(): RectF {
         val back = Matrix()
         matrix().invert(back)
-        val r = RectF(0f, 0f, viewport.width.toFloat(), viewport.height.toFloat())
-        back.mapRect(r)
-        if (!r.intersect(0f, 0f, width, height)) r.setEmpty()
-        return r
+        val rect = RectF(0f, 0f, viewport.width.toFloat(), viewport.height.toFloat())
+        back.mapRect(rect)
+        if (!rect.intersect(0f, 0f, width, height)) rect.setEmpty()
+        return rect
     }
 }
 
@@ -284,10 +284,10 @@ fun PhotoView(
                             }
                         }
                         Mode.PAN -> {
-                            val v = velocity.calculateVelocity()
+                            val speed = velocity.calculateVelocity()
                             glide = scope.launch {
                                 var previous = Offset.Zero
-                                AnimationState(Offset.VectorConverter, Offset.Zero, Offset(v.x, v.y)).animateDecay(exponentialDecay()) {
+                                AnimationState(Offset.VectorConverter, Offset.Zero, Offset(speed.x, speed.y)).animateDecay(exponentialDecay()) {
                                     val before = state.offset
                                     state.panBy(value - previous)
                                     previous = value
@@ -307,17 +307,17 @@ fun PhotoView(
         if (w <= 0f || state.viewport.width == 0) return@Canvas
         val page = state.matrix()
         drawIntoCanvas { canvas ->
-            val c = canvas.nativeCanvas
+            val native = canvas.nativeCanvas
             if (lightGround) {
-                val r = RectF(0f, 0f, w, h)
-                page.mapRect(r)
-                c.drawRect(r, groundPaint)
+                val screen = RectF(0f, 0f, w, h)
+                page.mapRect(screen)
+                native.drawRect(screen, groundPaint)
             }
             if (animation != null) {
-                val r = RectF(0f, 0f, w, h)
-                page.mapRect(r)
-                animation.setBounds(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
-                animation.draw(c)
+                val screen = RectF(0f, 0f, w, h)
+                page.mapRect(screen)
+                animation.setBounds(screen.left.toInt(), screen.top.toInt(), screen.right.toInt(), screen.bottom.toInt())
+                animation.draw(native)
                 return@drawIntoCanvas
             }
             // The stored pixels onto the page: by the sample, upright, then where the page has the picture.
@@ -333,9 +333,9 @@ fun PhotoView(
                 setScale(picture.bitmap.width.toFloat() / shown.width, picture.bitmap.height.toFloat() / shown.height)
                 postConcat(base)
             }
-            draw(c, shown, shownMatrix, gain, wholeGain, headroom, shader, bitmapPaint)
+            draw(native, shown, shownMatrix, gain, wholeGain, headroom, shader, bitmapPaint)
             region?.let { part ->
-                val m = Matrix().apply {
+                val placed = Matrix().apply {
                     setScale(part.sample.toFloat(), part.sample.toFloat())
                     postTranslate(part.rect.left.toFloat(), part.rect.top.toFloat())
                     postConcat(upright)
@@ -344,8 +344,8 @@ fun PhotoView(
                 upright.mapRect(clip)
                 // A part comes with its own gain map, or lies under the whole picture's.
                 val partGain = part.gain.takeIf { gainOn }
-                val (g, gm) = if (partGain != null) partGain to gainOver(part.bitmap, m, partGain) else gain to wholeGain
-                c.withClip(clip) { draw(c, part.bitmap, m, g, gm, headroom, shader, bitmapPaint) }
+                val (usedGain, gm) = if (partGain != null) partGain to gainOver(part.bitmap, placed, partGain) else gain to wholeGain
+                native.withClip(clip) { draw(native, part.bitmap, placed, usedGain, gm, headroom, shader, bitmapPaint) }
             }
         }
     }
@@ -378,15 +378,15 @@ private fun gainOver(bitmap: android.graphics.Bitmap, matrix: Matrix, gain: Gain
 }
 
 // A bitmap placed by [matrix]; with a gain map, through the app's shader, the map placed by [gainMatrix].
-private fun draw(c: android.graphics.Canvas, bitmap: android.graphics.Bitmap, matrix: Matrix, gain: Gain?, gainMatrix: Matrix?, headroom: Float, shader: GainShader, plain: Paint) {
+private fun draw(canvas: android.graphics.Canvas, bitmap: android.graphics.Bitmap, matrix: Matrix, gain: Gain?, gainMatrix: Matrix?, headroom: Float, shader: GainShader, plain: Paint) {
     val paint = if (gain == null || gainMatrix == null || headroom <= 1f) {
         plain.apply { this.shader = GainShader.bitmapShader(bitmap, matrix) }
     } else {
         shader.paint(bitmap, matrix, gain, gainMatrix, headroom)
     }
-    val r = RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
-    matrix.mapRect(r)
-    c.drawRect(r, paint)
+    val whole = RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
+    matrix.mapRect(whole)
+    canvas.drawRect(whole, paint)
 }
 
 // Grows or shrinks to [target] round [point], gliding there.

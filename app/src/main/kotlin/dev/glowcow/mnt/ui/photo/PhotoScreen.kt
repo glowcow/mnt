@@ -103,7 +103,7 @@ fun PhotoScreen(
 
 @Composable
 private fun Photos(vm: PhotoViewModel, settings: AppSettings, onBack: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val context = LocalContext.current
     val view = LocalView.current
     val activity = context as? Activity
@@ -136,7 +136,7 @@ private fun Photos(vm: PhotoViewModel, settings: AppSettings, onBack: () -> Unit
     // A screen that cannot go brighter than SDR white shows HDR as SDR, and has no HDR to turn off.
     val hdrScreen = remember(activity) { activity?.display?.isHdrSdrRatioAvailable == true }
     val hdrShown = settings.ultraHdr && hdrScreen && shown != null && (shown.gain != null || shown.hdr)
-    val hdr = hdrShown && current?.path !in plain
+    val hdr = hdrShown && current.path !in plain
     HdrWindow(activity, hdr, shown, headroom)
 
     // With the bars away the system's bars go too, until a swipe from the edge brings them back.
@@ -172,7 +172,7 @@ private fun Photos(vm: PhotoViewModel, settings: AppSettings, onBack: () -> Unit
                     )
                     is Shot.Fetching -> Box(Modifier.fillMaxSize().padding(horizontal = 48.dp), contentAlignment = Alignment.Center) {
                         Column {
-                            Text(stringResource(R.string.viewer_fetching, (shot.fraction * 100).toInt()), color = c.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp))
+                            Text(stringResource(R.string.viewer_fetching, (shot.fraction * 100).toInt()), color = colors.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp))
                             ProgressLine(shot.fraction)
                         }
                     }
@@ -189,8 +189,8 @@ private fun Photos(vm: PhotoViewModel, settings: AppSettings, onBack: () -> Unit
         AnimatedVisibility(chrome, enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS))) {
             Column(Modifier.fillMaxWidth().frosted(page, Color.Black) { Offset.Zero }.solid().statusBarsPadding()) {
                 DetailHeader(current?.name.orEmpty(), onBack) {
-                    if (vm.developing == current?.path) Text(stringResource(R.string.photo_developing), color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp))
-                    else if (items.size > 1) Text(stringResource(R.string.viewer_part, pager.currentPage + 1, items.size), color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                    if (vm.developing == current?.path) Text(stringResource(R.string.photo_developing), color = colors.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                    else if (items.size > 1) Text(stringResource(R.string.viewer_part, pager.currentPage + 1, items.size), color = colors.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp))
                     IconButton48(MntIcons.More, stringResource(R.string.action_more)) { sheet = PhotoSheet.MORE }
                 }
             }
@@ -202,7 +202,7 @@ private fun Photos(vm: PhotoViewModel, settings: AppSettings, onBack: () -> Unit
                     IconButton48(MntIcons.Info, stringResource(R.string.action_details)) { sheet = PhotoSheet.DETAILS }
                     if (hdrShown) {
                         val off = current.path in plain
-                        IconButton48(MntIcons.Sun, stringResource(if (off) R.string.photo_hdr_on else R.string.photo_hdr_off), tint = if (off) c.muted else c.text) {
+                        IconButton48(MntIcons.Sun, stringResource(if (off) R.string.photo_hdr_on else R.string.photo_hdr_off), tint = if (off) colors.muted else colors.text) {
                             plain = if (off) plain - current.path else plain + current.path
                         }
                     }
@@ -223,7 +223,7 @@ private fun Photos(vm: PhotoViewModel, settings: AppSettings, onBack: () -> Unit
             val binned = remember { vm.binned() }
             Text(
                 if (binned) stringResource(R.string.delete_text, Trash.KEEP_DAYS) else stringResource(R.string.delete_for_good_text),
-                color = c.muted,
+                color = colors.muted,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
@@ -232,7 +232,7 @@ private fun Photos(vm: PhotoViewModel, settings: AppSettings, onBack: () -> Unit
                     GroupRow(stringResource(R.string.delete_to_bin), onClick = { pick { if (!vm.delete(node.path, forGood = false)) toast(context, R.string.transfer_busy) } })
                     GroupDivider()
                 }
-                GroupRow(stringResource(R.string.delete_for_good), titleColor = c.danger, onClick = { pick { if (!vm.delete(node.path, forGood = true)) toast(context, R.string.transfer_busy) } })
+                GroupRow(stringResource(R.string.delete_for_good), titleColor = colors.danger, onClick = { pick { if (!vm.delete(node.path, forGood = true)) toast(context, R.string.transfer_busy) } })
             }
         }
         PhotoSheet.MORE -> GroupSheet(node.name, onDismiss = { sheet = null }) { pick ->

@@ -80,7 +80,7 @@ import dev.glowcow.mnt.video.Videos
 data class SearchState(val found: List<Node> = emptyList(), val running: Boolean = false, val capped: Boolean = false)
 
 @OptIn(FlowPreview::class)
-class SearchViewModel(private val c: AppContainer) : ViewModel() {
+class SearchViewModel(private val container: AppContainer) : ViewModel() {
     val query = MutableStateFlow("")
 
     private val _state = MutableStateFlow(SearchState())
@@ -93,9 +93,9 @@ class SearchViewModel(private val c: AppContainer) : ViewModel() {
                 val needle = typed.trim()
                 _state.value = SearchState(running = needle.length >= MIN_LETTERS)
                 if (needle.length < MIN_LETTERS) return@collectLatest
-                val hidden = c.settings.settings.first().showHidden
+                val hidden = container.settings.settings.first().showHidden
                 val found = ArrayList<Node>()
-                c.search.find(c.volumes.list.map { it.path }, needle, hidden).takeWhile { found.size < LIMIT }.collect {
+                container.search.find(container.volumes.list.map { it.path }, needle, hidden).takeWhile { found.size < LIMIT }.collect {
                     found += it
                     _state.value = SearchState(found.toList(), running = true)
                 }
@@ -105,20 +105,20 @@ class SearchViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     /** Whether rows show thumbnails, and of the pictures on servers too. */
-    val thumbnails: StateFlow<Triple<Boolean, Boolean, Boolean>> = c.settings.settings.map { Triple(it.thumbnails, it.thumbnailsFar, it.thumbnailsVideo) }
+    val thumbnails: StateFlow<Triple<Boolean, Boolean, Boolean>> = container.settings.settings.map { Triple(it.thumbnails, it.thumbnailsFar, it.thumbnailsVideo) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Triple(false, false, false))
 
     /** What was searched for before, the latest first. */
-    val recent: StateFlow<List<String>> = c.settings.settings.map { it.searches }
+    val recent: StateFlow<List<String>> = container.settings.settings.map { it.searches }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Keeps what is typed now as a search worth coming back to: one whose result was opened, or that was sent from the keyboard. */
     fun remember() {
         val typed = query.value.trim()
-        if (typed.length >= MIN_LETTERS) viewModelScope.launch { c.settings.rememberSearch(typed) }
+        if (typed.length >= MIN_LETTERS) viewModelScope.launch { container.settings.rememberSearch(typed) }
     }
 
-    fun display(path: String): String = c.roots.display(path)
+    fun display(path: String): String = container.roots.display(path)
 
     companion object {
         const val LIMIT = 300
@@ -134,7 +134,7 @@ fun SearchScreen(
     onView: (String) -> Unit,
     vm: SearchViewModel = viewModel { SearchViewModel((this[APPLICATION_KEY] as MntApp).container) },
 ) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val context = LocalContext.current
     val query by vm.query.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -155,7 +155,6 @@ fun SearchScreen(
                 onTab(it)
             }
         },
-        ground = c.bg,
         header = {
             Row(
                 Modifier
@@ -163,20 +162,20 @@ fun SearchScreen(
                     .fillMaxWidth()
                     .height(48.dp)
                     .clip(CircleShape)
-                    .background(c.chip)
+                    .background(colors.group)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(MntIcons.Search, null, tint = c.muted, modifier = Modifier.size(22.dp))
+                Icon(MntIcons.Search, null, tint = colors.muted, modifier = Modifier.size(22.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(stringResource(R.string.search_hint), color = c.muted, fontSize = 15.sp)
+                    if (query.isEmpty()) Text(stringResource(R.string.search_hint), color = colors.muted, fontSize = 15.sp)
                     BasicTextField(
                         value = query,
                         onValueChange = { vm.query.value = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = c.text, fontFamily = AppFont, fontSize = 15.sp),
-                        cursorBrush = SolidColor(c.accent),
+                        textStyle = TextStyle(color = colors.text, fontFamily = AppFont, fontSize = 15.sp),
+                        cursorBrush = SolidColor(colors.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { vm.remember() }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
@@ -212,7 +211,7 @@ fun SearchScreen(
                         item {
                             Text(
                                 if (state.running) stringResource(R.string.search_running) else stringResource(R.string.search_capped, SearchViewModel.LIMIT),
-                                color = c.muted,
+                                color = colors.muted,
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             )
@@ -227,14 +226,14 @@ fun SearchScreen(
 /** A search made before: a tap runs it again. */
 @Composable
 private fun RecentRow(query: String, onClick: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(MntIcons.Recent, null, tint = c.muted, modifier = Modifier.size(22.dp)) }
-        Text(query, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(MntIcons.Recent, null, tint = colors.muted, modifier = Modifier.size(22.dp)) }
+        Text(query, color = colors.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

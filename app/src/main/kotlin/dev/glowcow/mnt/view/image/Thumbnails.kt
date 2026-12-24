@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import androidx.exifinterface.media.ExifInterface
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.LruCache
 import dev.glowcow.mnt.files.FileStore
 import dev.glowcow.mnt.files.Node
@@ -34,8 +35,8 @@ class Thumbnails(private val context: Context, private val files: FileStore, pri
     private val memory = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 32 / 1024).toInt()) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
-    // What could not be made is not tried again while the app runs.
-    private val failed = ConcurrentHashMap.newKeySet<String>()
+    // What could not be made and when it may be tried again: never on the phone, later on a server, which may have been away.
+    private val failed = ConcurrentHashMap<String, Long>()
     private val phone = Semaphore(LOCAL_AT_ONCE)
     private val places = ConcurrentHashMap<String, Semaphore>()
 
@@ -50,14 +51,19 @@ class Thumbnails(private val context: Context, private val files: FileStore, pri
     suspend fun of(node: Node, size: Int): Bitmap? {
         val key = key(node)
         memory.get(key)?.let { return it }
-        if (key in failed) return null
+        failed[key]?.let { if (SystemClock.elapsedRealtime() < it) return null }
         val gate = Remote.id(node.path)?.let { places.getOrPut(it) { Semaphore(FAR_AT_ONCE) } } ?: phone
         val made = gate.withPermit {
             runInterruptible(Dispatchers.IO) {
                 load(key) ?: runCatching { make(node, size) }.getOrNull()?.let { square(it, size) }?.also { save(key, it) }
             }
         }
-        if (made == null) failed += key else memory.put(key, made)
+        if (made == null) {
+            failed[key] = if (Remote.id(node.path) == null) Long.MAX_VALUE else SystemClock.elapsedRealtime() + RETRY_MS
+        } else {
+            failed -= key
+            memory.put(key, made)
+        }
         return made
     }
 
@@ -113,8 +119,8 @@ class Thumbnails(private val context: Context, private val files: FileStore, pri
         var sum = 0f
         var count = 0
         for (y in 0 until GRID) for (x in 0 until GRID) {
-            val p = frame.getPixel(frame.width * (2 * x + 1) / (2 * GRID), frame.height * (2 * y + 1) / (2 * GRID))
-            sum += (0.2126f * (p shr 16 and 0xFF) + 0.7152f * (p shr 8 and 0xFF) + 0.0722f * (p and 0xFF)) / 255f
+            val pixel = frame.getPixel(frame.width * (2 * x + 1) / (2 * GRID), frame.height * (2 * y + 1) / (2 * GRID))
+            sum += (0.2126f * (pixel shr 16 and 0xFF) + 0.7152f * (pixel shr 8 and 0xFF) + 0.0722f * (pixel and 0xFF)) / 255f
             count++
         }
         return sum / count < DARK
@@ -143,8 +149,8 @@ class Thumbnails(private val context: Context, private val files: FileStore, pri
     private fun square(bitmap: Bitmap, size: Int): Bitmap {
         val side = minOf(bitmap.width, bitmap.height)
         val scale = size.toFloat() / side
-        val m = Matrix().apply { setScale(scale, scale) }
-        return Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, m, true)
+        val matrix = Matrix().apply { setScale(scale, scale) }
+        return Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, matrix, true)
     }
 
     private fun load(key: String): Bitmap? = File(dir, "$key.webp").takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
@@ -180,6 +186,7 @@ class Thumbnails(private val context: Context, private val files: FileStore, pri
         const val HEAD = 128 * 1024
         const val RAW_HEAD = 1024 * 1024
         const val FAR_WHOLE = 20L * 1024 * 1024
+        const val RETRY_MS = 60_000L
         const val QUALITY = 80
         const val KEEP_BYTES = 64L * 1024 * 1024
         val FRAME_SHARES = listOf(0.1f, 0.3f, 0.5f)

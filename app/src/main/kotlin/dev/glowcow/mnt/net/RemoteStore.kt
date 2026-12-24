@@ -45,10 +45,10 @@ abstract class RemoteStore : FileStore {
     private suspend fun <T> ask(work: () -> T): T? = withContext(Dispatchers.IO) {
         try {
             work().also { error = null }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+        } catch (error: CancellationException) {
+            throw error
+        } catch (failure: Exception) {
+            error = failure.message?.takeIf { it.isNotBlank() } ?: failure.javaClass.simpleName
             null
         }
     }

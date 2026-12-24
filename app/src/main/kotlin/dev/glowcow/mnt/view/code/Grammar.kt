@@ -60,14 +60,14 @@ class Grammar(
         var lineStart = true
         var next: Tone? = null
         var afterParen = false
-        loop@ while (i < n) {
-            val c = text[i]
-            if (c == '\n') {
+        loop@ while (i < length) {
+            val char = text[i]
+            if (char == '\n') {
                 lineStart = true
                 i++
                 continue
             }
-            if (c == ' ' || c == '\t' || c == '\r') {
+            if (char == ' ' || char == '\t' || char == '\r') {
                 i++
                 continue
             }
@@ -75,17 +75,17 @@ class Grammar(
             lineStart = false
             val paren = afterParen
             afterParen = false
-            if (preprocessor && first && c == '#') {
+            if (preprocessor && first && char == '#') {
                 // A directive goes on past a line that ends in a backslash.
                 var end = lineEnd()
-                while (end < n && end > 0 && text[end - 1] == '\\') end = lineEnd(end + 1)
+                while (end < length && end > 0 && text[end - 1] == '\\') end = lineEnd(end + 1)
                 add(i, end, Tone.META)
                 i = end
                 continue
             }
             for ((open, close) in blockComments) {
                 if (!starts(open)) continue
-                val end = if (nested) nestedEnd(text, i, open, close) else text.indexOf(close, i + open.length).let { if (it < 0) n else it + close.length }
+                val end = if (nested) nestedEnd(text, i, open, close) else text.indexOf(close, i + open.length).let { if (it < 0) length else it + close.length }
                 add(i, end, Tone.COMMENT)
                 i = end
                 continue@loop
@@ -98,13 +98,13 @@ class Grammar(
                 continue@loop
             }
             if (string(this, i)) continue
-            if (c.isDigit() && (i == 0 || !text[i - 1].isName())) {
+            if (char.isDigit() && (i == 0 || !text[i - 1].isName())) {
                 val end = number()
                 add(i, end, Tone.NUMBER)
                 i = end
                 continue
             }
-            if (c in variables && i + 1 < n) {
+            if (char in variables && i + 1 < length) {
                 val end = variable(text, i)
                 if (end > i + 1) {
                     add(i, end, variableTone)
@@ -112,27 +112,27 @@ class Grammar(
                     continue
                 }
             }
-            if (annotations && c == '@' && at(1).isWordStart()) {
+            if (annotations && char == '@' && at(1).isWordStart()) {
                 var end = i + 1
-                while (end < n && (text[end].isName() || text[end] == '.')) end++
+                while (end < length && (text[end].isName() || text[end] == '.')) end++
                 add(i, end, Tone.META)
                 i = end
                 continue
             }
-            if (symbols && c == ':' && at(1).isWordStart() && (i == 0 || !text[i - 1].isName() && text[i - 1] != ':')) {
+            if (symbols && char == ':' && at(1).isWordStart() && (i == 0 || !text[i - 1].isName() && text[i - 1] != ':')) {
                 var end = i + 1
-                while (end < n && text[end].isName()) end++
+                while (end < length && text[end].isName()) end++
                 add(i, end, Tone.LITERAL)
                 i = end
                 continue
             }
-            if (c.isWordStart() || c in nameChars && c != '-') {
+            if (char.isWordStart() || char in nameChars && char != '-') {
                 var end = i + 1
-                while (end < n && text[end].isName()) end++
+                while (end < length && text[end].isName()) end++
                 // A name may not end in a dash: `a-` is a name and a minus.
                 while (end > i + 1 && text[end - 1] == '-') end--
                 val word = text.substring(i, end)
-                if (word in prefixes && end < n && quotes.any { text.startsWith(it.open, end) }) {
+                if (word in prefixes && end < length && quotes.any { text.startsWith(it.open, end) }) {
                     val from = i
                     if (string(this, end)) {
                         out[out.lastIndex] = Span(from, out.last().end, Tone.STRING)
@@ -161,8 +161,8 @@ class Grammar(
                 i = end
                 continue
             }
-            if (c != '*' && c != '&') next = null
-            if (c == '(') afterParen = true
+            if (char != '*' && char != '&') next = null
+            if (char == '(') afterParen = true
             i++
         }
         out
@@ -170,10 +170,10 @@ class Grammar(
 
     /** Lexes a string that opens at [from], if one does; true when it did. */
     private fun string(cursor: Cursor, from: Int): Boolean = with(cursor) {
-        for (q in quotes) {
-            if (!starts(q.open, from)) continue
-            val end = quoted(from, q.open, q.close, q.escape, q.multiline)
-            if (q.short && (end - from > 6 || !text.startsWith(q.close, end - q.close.length) || end - from <= q.open.length)) return false
+        for (quote in quotes) {
+            if (!starts(quote.open, from)) continue
+            val end = quoted(from, quote.open, quote.close, quote.escape, quote.multiline)
+            if (quote.short && (end - from > 6 || !text.startsWith(quote.close, end - quote.close.length) || end - from <= quote.open.length)) return false
             if (keys && nextChar(text, end) == ':') add(from, end, Tone.ATTR) else add(from, end, Tone.STRING)
             i = end
             return true
@@ -182,15 +182,15 @@ class Grammar(
     }
 
     private fun variable(text: String, from: Int): Int {
-        val n = text.length
+        val length = text.length
         var j = from + 1
-        if (j < n && text[j] == '{') return text.indexOf('}', j).let { if (it < 0 || text.indexOf('\n', j).let { nl -> nl in 0 until it }) from + 1 else it + 1 }
-        if (j < n && text[j] == '(' && text[from] == '$') return from + 1
+        if (j < length && text[j] == '{') return text.indexOf('}', j).let { if (it < 0 || text.indexOf('\n', j).let { nl -> nl in 0 until it }) from + 1 else it + 1 }
+        if (j < length && text[j] == '(' && text[from] == '$') return from + 1
         // Special variables of a shell: $1, $?, $#, $@.
-        if (j < n && text[from] == '$' && (text[j].isDigit() || text[j] in "?#@*!$-")) return j + 1
-        while (j < n && (text[j].isLetterOrDigit() || text[j] == '_')) j++
+        if (j < length && text[from] == '$' && (text[j].isDigit() || text[j] in "?#@*!$-")) return j + 1
+        while (j < length && (text[j].isLetterOrDigit() || text[j] == '_')) j++
         // A batch file closes its variables: %name%.
-        if (text[from] == '%' && j < n && text[j] == '%') j++
+        if (text[from] == '%' && j < length && text[j] == '%') j++
         return j
     }
 

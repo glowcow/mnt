@@ -91,19 +91,19 @@ fun pageOpen(from: Rect?): State<Float> {
  * that place's width to its own, its corners straightening out and showing through for the first part of the way.
  */
 fun Modifier.grown(from: Rect, corner: Dp = CORNER, open: () -> Float): Modifier = graphicsLayer {
-    val t = open()
-    val width = lerp(from.width, size.width, t)
-    val height = lerp(from.height, size.height, t)
+    val opened = open()
+    val width = lerp(from.width, size.width, opened)
+    val height = lerp(from.height, size.height, opened)
     val scale = width / size.width
     transformOrigin = TransformOrigin(0f, 0f)
     scaleX = scale
     scaleY = scale
-    translationX = lerp(from.left, 0f, t)
-    translationY = lerp(from.top, 0f, t)
-    alpha = (t / SHOWN_BY).coerceIn(0f, 1f)
+    translationX = lerp(from.left, 0f, opened)
+    translationY = lerp(from.top, 0f, opened)
+    alpha = (opened / SHOWN_BY).coerceIn(0f, 1f)
     clip = true
     // Measured on the page before it is scaled: the frame's height there, and corners that straighten out.
-    shape = Frame(height / scale, corner.toPx() * (1f - t) / scale)
+    shape = Frame(height / scale, corner.toPx() * (1f - opened) / scale)
 }
 
 private class Frame(private val height: Float, private val corner: Float) : Shape {

@@ -26,22 +26,22 @@ object Csv {
             column++
         }
         while (i < text.length) {
-            val c = text[i]
+            val char = text[i]
             when {
-                quoted && c == '"' && i + 1 < text.length && text[i + 1] == '"' -> {
+                quoted && char == '"' && i + 1 < text.length && text[i + 1] == '"' -> {
                     cell.append('"')
                     i++
                 }
-                c == '"' && (quoted || cell.isEmpty()) -> quoted = !quoted
-                quoted -> cell.append(c)
-                c == separator -> end()
-                c == '\n' -> {
+                char == '"' && (quoted || cell.isEmpty()) -> quoted = !quoted
+                quoted -> cell.append(char)
+                char == separator -> end()
+                char == '\n' -> {
                     end()
                     row++
                     column = 0
                 }
-                c == '\r' -> Unit
-                else -> cell.append(c)
+                char == '\r' -> Unit
+                else -> cell.append(char)
             }
             i++
         }

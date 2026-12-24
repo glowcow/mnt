@@ -43,20 +43,20 @@ import kotlin.math.floor
 /** OpenStreetMap round where a photo was taken, a dot on the spot; a tap goes to [onClick]. */
 @Composable
 fun PhotoMap(latitude: Double, longitude: Double, onClick: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val tiles = LocalContext.current.container.tiles
     val loaded = remember(latitude, longitude) { mutableStateMapOf<Pair<Int, Int>, Bitmap>() }
     // A pixel of a tile is a dp of the screen, as a map app draws it, so its lettering reads.
     val cx = Tiles.x(longitude, ZOOM) * Tiles.SIZE
     val cy = Tiles.y(latitude, ZOOM) * Tiles.SIZE
     Box(
-        Modifier.fillMaxWidth().height(HEIGHT).clip(RoundedCornerShape(20.dp)).background(c.group).clickable(role = Role.Button, onClick = onClick),
+        Modifier.fillMaxWidth().height(HEIGHT).clip(RoundedCornerShape(20.dp)).background(colors.group).clickable(role = Role.Button, onClick = onClick),
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val scale = density.toDouble()
             val halfW = size.width / 2 / scale
             val halfH = size.height / 2 / scale
-            val tone = if (c.isDark) DIM else null
+            val tone = if (colors.isDark) DIM else null
             for (tx in floor((cx - halfW) / Tiles.SIZE).toInt()..floor((cx + halfW) / Tiles.SIZE).toInt()) {
                 for (ty in floor((cy - halfH) / Tiles.SIZE).toInt()..floor((cy + halfH) / Tiles.SIZE).toInt()) {
                     val bitmap = loaded[tx to ty] ?: continue
@@ -68,14 +68,14 @@ fun PhotoMap(latitude: Double, longitude: Double, onClick: () -> Unit) {
             }
             val centre = Offset(size.width / 2, size.height / 2)
             drawCircle(Color.White, DOT.toPx() + RING.toPx(), centre)
-            drawCircle(c.accent, DOT.toPx(), centre)
+            drawCircle(colors.accent, DOT.toPx(), centre)
             drawCircle(Color.Black.copy(alpha = 0.2f), DOT.toPx() + RING.toPx(), centre, style = Stroke(1.dp.toPx()))
         }
         Text(
             CREDIT,
-            color = c.text,
+            color = colors.text,
             fontSize = 11.sp,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(c.group.copy(alpha = 0.8f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(colors.group.copy(alpha = 0.8f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
     // The tiles round the spot, two at a time as the tile server asks, from the cache when they are there.

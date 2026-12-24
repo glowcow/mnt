@@ -16,27 +16,27 @@ object Listing {
     }
 
     /** Names as a person reads them: case aside, and `file2` before `file10`. */
-    val NAMES: Comparator<Node> = Comparator { a, b -> natural(a.name, b.name) }
+    val NAMES: Comparator<Node> = Comparator { left, right -> natural(left.name, right.name) }
 
-    internal fun natural(a: String, b: String): Int {
+    internal fun natural(left: String, right: String): Int {
         var i = 0
         var j = 0
-        while (i < a.length && j < b.length) {
-            if (a[i].isDigit() && b[j].isDigit()) {
-                val x = a.digits(i)
-                val y = b.digits(j)
-                val byValue = x.trimStart('0').let { p -> y.trimStart('0').let { q -> compareValuesBy(p, q, { it.length }, { it }) } }
+        while (i < left.length && j < right.length) {
+            if (left[i].isDigit() && right[j].isDigit()) {
+                val leftDigits = left.digits(i)
+                val rightDigits = right.digits(j)
+                val byValue = leftDigits.trimStart('0').let { leftValue -> rightDigits.trimStart('0').let { rightValue -> compareValuesBy(leftValue, rightValue, { it.length }, { it }) } }
                 if (byValue != 0) return byValue
-                i += x.length
-                j += y.length
+                i += leftDigits.length
+                j += rightDigits.length
             } else {
-                val byLetter = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
+                val byLetter = left[i].lowercaseChar().compareTo(right[j].lowercaseChar())
                 if (byLetter != 0) return byLetter
                 i++
                 j++
             }
         }
-        return (a.length - i).compareTo(b.length - j).takeIf { it != 0 } ?: a.compareTo(b)
+        return (left.length - i).compareTo(right.length - j).takeIf { it != 0 } ?: left.compareTo(right)
     }
 
     private fun String.digits(from: Int): String = substring(from).takeWhile { it.isDigit() }

@@ -75,10 +75,10 @@ sealed interface Shown {
 }
 
 class ViewerViewModel(val path: String, private val app: Application) : ViewModel() {
-    private val c = app.container
+    private val container = app.container
     val name: String = Paths.name(path)
     val format: Format = Format.of(name) ?: Format.UNKNOWN
-    val settings: StateFlow<AppSettings?> = c.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val settings: StateFlow<AppSettings?> = container.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     var shown by mutableStateOf<Shown>(Shown.Loading)
         private set
@@ -131,7 +131,7 @@ class ViewerViewModel(val path: String, private val app: Application) : ViewMode
         shown = Shown.Loading
         job = viewModelScope.launch {
             // A file deep in an archive packed as one stream is a while away: how far, as it is gone through.
-            val watching = Remote.id(path)?.let { c.archives.store(it) }?.let { store ->
+            val watching = Remote.id(path)?.let { container.archives.store(it) }?.let { store ->
                 launch {
                     store.reaching.collect { done ->
                         if (done != null && (shown == Shown.Loading || (shown as? Shown.Fetching)?.reading == true)) shown = Shown.Fetching(done, reading = true)
@@ -140,12 +140,12 @@ class ViewerViewModel(val path: String, private val app: Application) : ViewMode
             }
             val next = try {
                 withContext(Dispatchers.IO) { open() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ArchiveException) {
-                Shown.Failed(app.getString(if (e.reason == Reason.LOCKED) R.string.file_locked else if (e.reason == Reason.MEMORY) R.string.archive_memory else R.string.archive_broken))
-            } catch (e: Throwable) {
-                Shown.Failed(e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: ArchiveException) {
+                Shown.Failed(app.getString(if (error.reason == Reason.LOCKED) R.string.file_locked else if (error.reason == Reason.MEMORY) R.string.archive_memory else R.string.archive_broken))
+            } catch (error: Throwable) {
+                Shown.Failed(error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName)
             }
             watching?.cancel()
             if (previous != null && (next as? Shown.Web)?.doc !== previous) runCatching { previous.close() }
@@ -181,11 +181,11 @@ class ViewerViewModel(val path: String, private val app: Application) : ViewMode
         shown = Shown.Failed(reason)
     }
 
-    fun setWrap(on: Boolean) = viewModelScope.launch { c.settings.setWrapLines(on) }
+    fun setWrap(on: Boolean) = viewModelScope.launch { container.settings.setWrapLines(on) }
 
-    fun setPages(on: Boolean) = viewModelScope.launch { c.settings.setPages(on) }
+    fun setPages(on: Boolean) = viewModelScope.launch { container.settings.setPages(on) }
 
-    fun setNumbers(on: Boolean) = viewModelScope.launch { c.settings.setLineNumbers(on) }
+    fun setNumbers(on: Boolean) = viewModelScope.launch { container.settings.setLineNumbers(on) }
 
     /** Hears which page the web view shows. */
     fun at(path: String) {
@@ -194,7 +194,7 @@ class ViewerViewModel(val path: String, private val app: Application) : ViewMode
     }
 
     private suspend fun open(): Shown {
-        val found = c.files.stat(path) ?: return Shown.Failed(null)
+        val found = container.files.stat(path) ?: return Shown.Failed(null)
         node = found
         return when (format) {
             // The renderer reads a PDF here and there, a server's file is fetched whole first: each jump would be a request.
@@ -204,9 +204,9 @@ class ViewerViewModel(val path: String, private val app: Application) : ViewMode
             Format.MARKDOWN -> {
                 if (source) return text(found)
                 val text = decode(read(found, WHOLE))
-                web(FolderDoc(c.files, path, { look -> Page.html(Markdown.html(text), look) }))
+                web(FolderDoc(container.files, path, { look -> Page.html(Markdown.html(text), look) }))
             }
-            Format.HTML -> if (source) text(found) else web(FolderDoc(c.files, path, null, read(found, WHOLE)))
+            Format.HTML -> if (source) text(found) else web(FolderDoc(container.files, path, null, read(found, WHOLE)))
             Format.TABLE -> {
                 if (source) return text(found)
                 val text = decode(read(found, WHOLE))
@@ -228,7 +228,6 @@ class ViewerViewModel(val path: String, private val app: Application) : ViewMode
                         Format.PPT -> ConvertedDoc(Ppt.convert(file.readBytes()))
                         Format.EPUB -> Epub(file)
                         Format.DJVU -> DjvuDoc(file, (app.resources.displayMetrics.widthPixels * 3 / 2).coerceIn(800, 2400))
-                        else -> return Shown.Elsewhere
                     },
                 )
             }
@@ -244,7 +243,7 @@ class ViewerViewModel(val path: String, private val app: Application) : ViewMode
     private suspend fun text(found: Node): Shown {
         val start = part.toLong() * PART
         // Interruptible: leaving the page stops a long way through an archive.
-        val bytes = runInterruptible { c.files.read(path, start).use { read(it, PART + SLACK) } }
+        val bytes = runInterruptible { container.files.read(path, start).use { read(it, PART + SLACK) } }
         if (part == 0 && format == Format.UNKNOWN && !Texts.isText(bytes, minOf(bytes.size, SNIFF))) return Shown.Elsewhere
         parts = ((found.size + PART - 1) / PART).toInt().coerceAtLeast(1)
         var from = 0
@@ -274,15 +273,15 @@ class ViewerViewModel(val path: String, private val app: Application) : ViewMode
         return Texts.decode(bytes, bytes.size, charset)
     }
 
-    private suspend fun read(found: Node, limit: Int): ByteArray = runInterruptible { c.files.read(found.path).use { read(it, limit) } }
+    private suspend fun read(found: Node, limit: Int): ByteArray = runInterruptible { container.files.read(found.path).use { read(it, limit) } }
 
     private fun read(input: InputStream, limit: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
         while (out.size() < limit) {
-            val n = input.read(buffer, 0, minOf(buffer.size, limit - out.size()))
-            if (n < 0) break
-            out.write(buffer, 0, n)
+            val count = input.read(buffer, 0, minOf(buffer.size, limit - out.size()))
+            if (count < 0) break
+            out.write(buffer, 0, count)
         }
         return out.toByteArray()
     }
@@ -297,16 +296,16 @@ class ViewerViewModel(val path: String, private val app: Application) : ViewMode
         // A part fetched is no use to anyone: it goes when the fetch fails or is left.
         try {
             runInterruptible {
-                c.files.read(path).use { input ->
+                container.files.read(path).use { input ->
                     target.outputStream().use { out ->
                         val buffer = ByteArray(256 * 1024)
                         var done = 0L
                         var shownAt = 0L
                         while (true) {
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            out.write(buffer, 0, n)
-                            done += n
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            out.write(buffer, 0, count)
+                            done += count
                             if (done - shownAt > total / 50) {
                                 shownAt = done
                                 val fraction = done.toFloat() / total
@@ -316,9 +315,9 @@ class ViewerViewModel(val path: String, private val app: Application) : ViewMode
                     }
                 }
             }
-        } catch (e: Throwable) {
+        } catch (error: Throwable) {
             withContext(NonCancellable + Dispatchers.IO) { target.delete() }
-            throw e
+            throw error
         }
         fetched = target
         return target.also { local = it }

@@ -89,7 +89,7 @@ fun FolderScreen(
     onTab: (TopTab) -> Unit,
     vm: FolderViewModel = viewModel { FolderViewModel(path, (this[APPLICATION_KEY] as MntApp).container) },
 ) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val context = LocalContext.current
     val resources = LocalResources.current
     val content by vm.content.collectAsStateWithLifecycle()
@@ -183,7 +183,6 @@ fun FolderScreen(
     val origins = LocalOrigins.current
     val from = remember { origins.take(folderKey(path)) }
     DetailPage(
-        ground = c.bg,
         scrolled = list.canScrollBackward,
         from = from,
         header = {
@@ -219,7 +218,7 @@ fun FolderScreen(
             FolderContent.Loading -> reading?.let { done ->
                 Centered(top, bottom) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(R.string.transfer_progress, stringResource(R.string.archive_reading), (done * 100).toInt()), color = c.muted, fontSize = 15.sp)
+                        Text(stringResource(R.string.transfer_progress, stringResource(R.string.archive_reading), (done * 100).toInt()), color = colors.muted, fontSize = 15.sp)
                         ProgressLine(done)
                     }
                 }
@@ -232,7 +231,7 @@ fun FolderScreen(
                     PillButton(stringResource(R.string.archive_read), onClick = vm::agree)
                     vm.archive?.let { archive ->
                         Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { if (!Opener.open(context, archive)) toast(R.string.open_none) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                            Text(stringResource(R.string.archive_open_with), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.archive_open_with), color = colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -297,16 +296,16 @@ fun SelectAllButton(all: Boolean, onClick: () -> Unit) {
 /** The way down to the folder, one step after another; a tap on a step goes there. */
 @Composable
 private fun Crumbs(crumbs: List<Crumb>, onOpen: (String) -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val scroll = rememberScrollState()
     // The end of a long way is what matters: where the page is.
     LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(start = 8.dp, end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         crumbs.forEachIndexed { i, crumb ->
-            if (i > 0) Text("/", color = c.muted, fontSize = 13.sp)
+            if (i > 0) Text("/", color = colors.muted, fontSize = 13.sp)
             val here = i == crumbs.lastIndex
             Box(Modifier.clickable(enabled = !here) { onOpen(crumb.path) }.padding(horizontal = 8.dp, vertical = 8.dp)) {
-                Text(crumb.label, color = if (here) c.text else c.muted, fontSize = 13.sp, fontWeight = if (here) FontWeight.Medium else FontWeight.Normal, maxLines = 1)
+                Text(crumb.label, color = if (here) colors.text else colors.muted, fontSize = 13.sp, fontWeight = if (here) FontWeight.Medium else FontWeight.Normal, maxLines = 1)
             }
         }
     }
@@ -363,15 +362,15 @@ fun ProgressBar(progress: TransferProgress, onStop: () -> Unit) = ProgressBar(tr
 /** Work under way: [title], the [name] it is on, how far it has got, 0–1, and the way to stop it. */
 @Composable
 fun ProgressBar(title: String, name: String, fraction: Float, onStop: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = c.text, fontSize = 15.sp, maxLines = 1)
-            if (name.isNotEmpty()) Text(name, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(title, color = colors.text, fontSize = 15.sp, maxLines = 1)
+            if (name.isNotEmpty()) Text(name, color = colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             ProgressLine(fraction, Modifier.padding(top = 4.dp))
         }
         PillButton(stringResource(R.string.action_stop), onClick = onStop)

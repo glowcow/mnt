@@ -75,9 +75,9 @@ class Casting(private val context: Context, private val scope: CoroutineScope) {
     private class BoundedInput(input: InputStream, private var left: Int) : FilterInputStream(input) {
         override fun read(): Int = if (left <= 0) -1 else super.read().also { if (it >= 0) left-- }
 
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
+        override fun read(buffer: ByteArray, off: Int, len: Int): Int {
             if (left <= 0) return -1
-            return super.read(b, off, minOf(len, left)).also { if (it > 0) left -= it }
+            return super.read(buffer, off, minOf(len, left)).also { if (it > 0) left -= it }
         }
     }
 

@@ -49,13 +49,13 @@ class PicturesTest {
     @Test fun isoGainMetadata() {
         // An iPhone's tone-mapped item: one channel, the base SDR, its alternate 2^1.892 times as bright.
         val hex = "000000000040000000000000000100f2373f00800000ffd273d58000000000f2373f008000000064bffd00800000000029f140000000000029f140000000"
-        val m = HeifGain.Metadata.parse(hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray())!!
-        assertEquals(1, m.channels)
-        assertEquals(0f, m.baseHeadroom, 1e-6f)
-        assertEquals(1.8923f, m.alternateHeadroom, 1e-3f)
-        assertEquals(-0.0014f, m.min[0], 1e-4f)
-        assertEquals(0.7871f, m.gamma[0], 1e-3f)
-        assertEquals(1e-5f, m.baseOffset[0], 1e-6f)
+        val metadata = HeifGain.Metadata.parse(hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray())!!
+        assertEquals(1, metadata.channels)
+        assertEquals(0f, metadata.baseHeadroom, 1e-6f)
+        assertEquals(1.8923f, metadata.alternateHeadroom, 1e-3f)
+        assertEquals(-0.0014f, metadata.min[0], 1e-4f)
+        assertEquals(0.7871f, metadata.gamma[0], 1e-3f)
+        assertEquals(1e-5f, metadata.baseOffset[0], 1e-6f)
     }
 
     @Test fun isoGainMetadataOfAnotherVersion() {
@@ -67,43 +67,43 @@ class PicturesTest {
         val w = 4
         val h = 3
         val planes = listOf(ByteArray(w * h) { 200.toByte() }, ByteArray(w * h) { 100 }, ByteArray(w * h) { 0 }, ByteArray(w * h) { if (it == 0) 0 else 255.toByte() })
-        val d = PsdReader.decode(psd(w, h, 8, mode = 3, planes, runs = true), 100)
-        assertEquals(4, d.width)
-        assertEquals(3, d.height)
-        assertTrue(d.alpha)
+        val decoded = PsdReader.decode(psd(w, h, 8, mode = 3, planes, runs = true), 100)
+        assertEquals(4, decoded.width)
+        assertEquals(3, decoded.height)
+        assertTrue(decoded.alpha)
         // The first pixel lets everything through; the next one is whole.
-        assertEquals(listOf(0, 0, 0, 0), pixel(d, 0))
-        assertEquals(listOf(200, 100, 0, 255), pixel(d, 1))
+        assertEquals(listOf(0, 0, 0, 0), pixel(decoded, 0))
+        assertEquals(listOf(200, 100, 0, 255), pixel(decoded, 1))
     }
 
     @Test fun psdGrey16Raw() {
         // 16 bits a channel keep their high byte.
         val samples = byteArrayOf(0x12, 0x34, 0x7F, 0x00, 0xFF.toByte(), 0xFF.toByte(), 0x00, 0x10)
-        val d = PsdReader.decode(psd(2, 2, 16, mode = 1, listOf(samples), runs = false), 100)
-        assertFalse(d.alpha)
-        assertEquals(listOf(0x12, 0x12, 0x12, 255), pixel(d, 0))
-        assertEquals(listOf(0x7F, 0x7F, 0x7F, 255), pixel(d, 1))
-        assertEquals(listOf(0xFF, 0xFF, 0xFF, 255), pixel(d, 2))
+        val decoded = PsdReader.decode(psd(2, 2, 16, mode = 1, listOf(samples), runs = false), 100)
+        assertFalse(decoded.alpha)
+        assertEquals(listOf(0x12, 0x12, 0x12, 255), pixel(decoded, 0))
+        assertEquals(listOf(0x7F, 0x7F, 0x7F, 255), pixel(decoded, 1))
+        assertEquals(listOf(0xFF, 0xFF, 0xFF, 255), pixel(decoded, 2))
     }
 
     @Test fun psdCmykIsInverted() {
         // Photoshop keeps no ink as 255: all four at 255 is paper white.
         val planes = List(4) { ByteArray(1) { 255.toByte() } }
-        val d = PsdReader.decode(psd(1, 1, 8, mode = 4, planes, runs = false), 100)
-        assertEquals(listOf(255, 255, 255, 255), pixel(d, 0))
+        val decoded = PsdReader.decode(psd(1, 1, 8, mode = 4, planes, runs = false), 100)
+        assertEquals(listOf(255, 255, 255, 255), pixel(decoded, 0))
     }
 
     @Test fun psdShrinksWhileReading() {
         val w = 300
         val h = 10
         val plane = ByteArray(w * h) { (it % w).toByte() }
-        val d = PsdReader.decode(psd(w, h, 8, mode = 1, listOf(plane), runs = true), 100)
-        assertEquals(3, d.step)
-        assertEquals(100, d.width)
-        assertEquals(3, d.height)
-        assertEquals(300, d.fullWidth)
+        val decoded = PsdReader.decode(psd(w, h, 8, mode = 1, listOf(plane), runs = true), 100)
+        assertEquals(3, decoded.step)
+        assertEquals(100, decoded.width)
+        assertEquals(3, decoded.height)
+        assertEquals(300, decoded.fullWidth)
         // Every third column is kept.
-        assertEquals(3, pixel(d, 1)[0])
+        assertEquals(3, pixel(decoded, 1)[0])
     }
 
     @Test(expected = IOException::class)
@@ -111,7 +111,7 @@ class PicturesTest {
         PsdReader.decode(folder.newFile("x.psd").apply { writeBytes(ByteArray(64)) }, 100)
     }
 
-    private fun pixel(d: PsdReader.Decoded, i: Int) = (0..3).map { d.rgba[i * 4 + it].toInt() and 0xFF }
+    private fun pixel(decoded: PsdReader.Decoded, i: Int) = (0..3).map { decoded.rgba[i * 4 + it].toInt() and 0xFF }
 
     // A Photoshop file of one picture, [planes] a channel each, raw or packed as literal runs.
     private fun psd(w: Int, h: Int, depth: Int, mode: Int, planes: List<ByteArray>, runs: Boolean): File {

@@ -93,8 +93,8 @@ data class Picture(val width: Int, val height: Int, val pixelWidthHeightRatio: F
  */
 @OptIn(UnstableApi::class)
 class VideoViewModel(val path: String, private val app: Application) : ViewModel() {
-    private val c = app.container
-    val settings: StateFlow<AppSettings?> = c.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val container = app.container
+    val settings: StateFlow<AppSettings?> = container.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private var vlc: LibVLC? = null
     private var player: MediaPlayer? = null
@@ -182,7 +182,7 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
 
     init {
         viewModelScope.launch {
-            val s = settings.filterNotNull().first()
+            val current = settings.filterNotNull().first()
             session = MediaSession(app, "video").apply {
                 setCallback(object : MediaSession.Callback() {
                     override fun onPlay() = play()
@@ -194,9 +194,9 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
                 isActive = true
             }
             app.registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
-            nodes = c.files.list(Paths.parent(path)) ?: listOfNotNull(c.files.stat(path))
-            videos = Listing.arrange(nodes.filter { !it.directory && Videos.plays(it.name) }, s.sortBy, s.sortDescending, s.showHidden)
-                .ifEmpty { listOfNotNull(c.files.stat(path)) }
+            nodes = container.files.list(Paths.parent(path)) ?: listOfNotNull(container.files.stat(path))
+            videos = Listing.arrange(nodes.filter { !it.directory && Videos.plays(it.name) }, current.sortBy, current.sortDescending, current.showHidden)
+                .ifEmpty { listOfNotNull(container.files.stat(path)) }
             sizes = videos.associate { it.path to it.size }
             open(videos.indexOfFirst { it.path == path }.coerceAtLeast(0))
         }
@@ -219,8 +219,8 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
         val libVlc = withContext(Dispatchers.Default) { LibVLC(app, ArrayList(options)) }
         vlc = libVlc
         made = options
-        return MediaPlayer(libVlc).apply { setEventListener(::event) }.also { p ->
-            player = p
+        return MediaPlayer(libVlc).apply { setEventListener(::event) }.also { made ->
+            player = made
             views?.let { (picture, words) -> attach(picture, words) }
         }
     }
@@ -276,18 +276,18 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
 
     /** Out of sight the surfaces go, and VLC lets go of them; back, it draws on the new ones. */
     fun hide() {
-        val p = player ?: return
-        p.setVideoTrackEnabled(false)
-        p.vlcVout.takeIf { it.areViewsAttached() }?.detachViews()
+        val engine = player ?: return
+        engine.setVideoTrackEnabled(false)
+        engine.vlcVout.takeIf { it.areViewsAttached() }?.detachViews()
     }
 
     fun show() {
-        val p = player ?: return
+        val engine = player ?: return
         val (picture, words) = views ?: return
-        if (p.vlcVout.areViewsAttached()) return
+        if (engine.vlcVout.areViewsAttached()) return
         attach(picture, words)
-        p.setVideoTrackEnabled(true)
-        redraw = !p.isPlaying
+        engine.setVideoTrackEnabled(true)
+        redraw = !engine.isPlaying
     }
 
     // Back from the background paused, the picture is drawn again once VLC has its output back: it shows none till then.
@@ -295,10 +295,10 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
 
     /** The size the picture takes on the screen, for VLC to draw it and the subtitles at; stretched, it takes that shape. */
     fun layOut(width: Int, height: Int, stretch: Boolean) {
-        val p = player ?: return
+        val engine = player ?: return
         if (width <= 0 || height <= 0) return
-        p.vlcVout.setWindowSize(width, height)
-        p.aspectRatio = if (stretch) "$width:$height" else null
+        engine.vlcVout.setWindowSize(width, height)
+        engine.aspectRatio = if (stretch) "$width:$height" else null
     }
 
     private fun open(at: Int) {
@@ -323,37 +323,37 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
         if (!first) begun++
         opening?.cancel()
         opening = viewModelScope.launch {
-            val s = settings.value?.video ?: VideoSettings()
+            val video = settings.value?.video ?: VideoSettings()
             val subs = subtitleFiles(node)
             val stream = describe(node)
-            val p = engine(options(s, subtitleMargin(s.subtitlePosition, stream)))
+            val made = engine(options(video, subtitleMargin(video.subtitlePosition, stream)))
             val (media, fd) = mediaFor(node) ?: run {
                 failed = true
                 return@launch
             }
             media.setHWDecoderEnabled(true, false)
-            s.audioLanguage.takeIf { it.isNotEmpty() }?.let { media.addOption(":audio-language=$it") }
-            when (s.subtitleLanguage) {
+            video.audioLanguage.takeIf { it.isNotEmpty() }?.let { media.addOption(":audio-language=$it") }
+            when (video.subtitleLanguage) {
                 "" -> Unit
                 VideoSettings.OFF -> media.addOption(":sub-language=none")
-                else -> media.addOption(":sub-language=${s.subtitleLanguage}")
+                else -> media.addOption(":sub-language=${video.subtitleLanguage}")
             }
             subs.forEach { media.addSlave(IMedia.Slave(IMedia.Slave.Type.Subtitle, SLAVE_PRIORITY, it)) }
-            val left = if (s.resume == Resuming.NEVER) 0L else withContext(Dispatchers.IO) { c.resume.at(node.path) }
+            val left = if (video.resume == Resuming.NEVER) 0L else withContext(Dispatchers.IO) { container.resume.at(node.path) }
             if (left > 0) media.addOption(":start-time=${left / 1000.0}")
             // Asked whether to go on, it waits on the first picture of that place.
-            asking = left.takeIf { it > 0 && s.resume == Resuming.ASK }
+            asking = left.takeIf { it > 0 && video.resume == Resuming.ASK }
             if (asking != null) media.addOption(":start-paused")
             // Another video's input is stopped on the way, as slowly as [retire] says; its file is closed only then.
             val old = descriptor
             descriptor = fd
             try {
-                withContext(Dispatchers.Default) { p.media = media }
+                withContext(Dispatchers.Default) { made.media = media }
             } finally {
                 media.release()
                 old?.let { runCatching { it.close() } }
             }
-            if (asking != null) p.play() else play()
+            if (asking != null) made.play() else play()
             readChapters(node)
         }
     }
@@ -382,7 +382,7 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
             beside.mapNotNull { from ->
                 runCatching {
                     val to = File(dir, Paths.name(from)).apply { parentFile?.mkdirs() }
-                    c.files.read(from).use { input -> to.outputStream().use { input.copyTo(it) } }
+                    container.files.read(from).use { input -> to.outputStream().use { input.copyTo(it) } }
                     Uri.fromFile(to).toString()
                 }.getOrNull()
             }
@@ -391,7 +391,7 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
 
     // The picture's stream as Media3 reads the head of the file: its profile, depth and colour, which VLC does not tell.
     private suspend fun describe(node: Node): Format? {
-        val source = DataSource.Factory { StoreDataSource(c.files) { if (it == node.path) node.size else null } }
+        val source = DataSource.Factory { StoreDataSource(container.files) { if (it == node.path) node.size else null } }
         val found = runCatching {
             withContext(Dispatchers.IO) {
                 MetadataRetriever.Builder(app, MediaItem.fromUri(Sounds.uri(node.path)))
@@ -409,18 +409,18 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
     // VLC counts the margin in the picture's own pixels; above the controls it is their height on the screen in those.
     private fun subtitleMargin(position: SubtitlePosition, stream: Format?): Int {
         val turned = stream != null && stream.rotationDegrees % 180 != 0
-        val width = (if (turned) stream?.height else stream?.width)?.takeIf { it > 0 } ?: PLAIN_WIDTH
-        val height = (if (turned) stream?.width else stream?.height)?.takeIf { it > 0 } ?: PLAIN_HEIGHT
+        val width = (if (turned) stream.height else stream?.width)?.takeIf { it > 0 } ?: PLAIN_WIDTH
+        val height = (if (turned) stream.width else stream?.height)?.takeIf { it > 0 } ?: PLAIN_HEIGHT
         return when (position) {
             SubtitlePosition.BOTTOM -> 0
             SubtitlePosition.HIGHER -> (height * HIGHER_SHARE).toInt()
             SubtitlePosition.ABOVE_CONTROLS -> {
                 // The screen turns to the picture's shape, which then fills it one way or the other.
-                val m = app.resources.displayMetrics
-                val long = maxOf(m.widthPixels, m.heightPixels).toFloat()
-                val short = minOf(m.widthPixels, m.heightPixels).toFloat()
+                val metrics = app.resources.displayMetrics
+                val long = maxOf(metrics.widthPixels, metrics.heightPixels).toFloat()
+                val short = minOf(metrics.widthPixels, metrics.heightPixels).toFloat()
                 val shown = if (width >= height) minOf(short, long * height / width) else minOf(long, short * height / width)
-                (CONTROLS_DP * m.density * height / shown).toInt()
+                (CONTROLS_DP * metrics.density * height / shown).toInt()
             }
         }
     }
@@ -429,25 +429,25 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
     private suspend fun readChapters(node: Node) {
         if (Paths.extension(node.name) !in MATROSKA) return
         val found = withContext(Dispatchers.IO) {
-            runCatching { Chapters.of({ offset, length -> c.files.read(node.path, offset).use { it.readNBytes(length) } }, Locale.getDefault().language) }.getOrDefault(emptyList())
+            runCatching { Chapters.of({ offset, length -> container.files.read(node.path, offset).use { it.readNBytes(length) } }, Locale.getDefault().language) }.getOrDefault(emptyList())
         }
         if (current == node.path) chapters = found.takeIf { it.size > 1 }.orEmpty()
     }
 
     // As VLC's MediaCodec module picks: a hardware decoder of the phone that takes the codec, and its profile when known.
-    private fun hardwareFor(f: Format): String? {
+    private fun hardwareFor(format: Format): String? {
         // Of Dolby Vision VLC plays the HEVC under it.
-        if (f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) return hardwareFor(f.buildUpon().setSampleMimeType(MimeTypes.VIDEO_H265).setCodecs(null).build())
-        val mime = f.sampleMimeType ?: return null
-        val profile = profileOf(f)
+        if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) return hardwareFor(format.buildUpon().setSampleMimeType(MimeTypes.VIDEO_H265).setCodecs(null).build())
+        val mime = format.sampleMimeType ?: return null
+        val profile = profileOf(format)
         return MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { info ->
             !info.isEncoder && info.isHardwareAccelerated && info.supportedTypes.any { it.equals(mime, ignoreCase = true) } &&
                 (profile == null || info.getCapabilitiesForType(mime).profileLevels.any { it.profile == profile })
         }?.name
     }
 
-    private fun profileOf(f: Format): Int? {
-        val codecs = f.codecs ?: return null
+    private fun profileOf(format: Format): Int? {
+        val codecs = format.codecs ?: return null
         return when {
             codecs.startsWith("avc") -> AVC_PROFILES[codecs.substringAfter('.').take(2).toIntOrNull(16)]
             codecs.startsWith("hvc") || codecs.startsWith("hev") -> HEVC_PROFILES[codecs.split('.').getOrNull(1)?.filter(Char::isDigit)?.toIntOrNull()]
@@ -455,9 +455,9 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
         }
     }
 
-    private fun event(e: MediaPlayer.Event) {
-        val p = player ?: return
-        when (e.type) {
+    private fun event(happened: MediaPlayer.Event) {
+        val engine = player ?: return
+        when (happened.type) {
             MediaPlayer.Event.Playing -> {
                 playing = true
                 waiting = false
@@ -468,22 +468,22 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
                 waiting = false
             }
             MediaPlayer.Event.Stopped -> playing = false
-            MediaPlayer.Event.Buffering -> waiting = e.buffering < 100f
-            MediaPlayer.Event.LengthChanged -> duration = e.lengthChanged
+            MediaPlayer.Event.Buffering -> waiting = happened.buffering < 100f
+            MediaPlayer.Event.LengthChanged -> duration = happened.lengthChanged
             MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> {
-                readTracks(p)
-                readPicture(p)
+                readTracks(engine)
+                readPicture(engine)
             }
             MediaPlayer.Event.Vout -> {
-                if (redraw && e.voutCount > 0) {
+                if (redraw && happened.voutCount > 0) {
                     redraw = false
-                    p.time = p.time
+                    engine.time = engine.time
                 }
-                readPicture(p)
-                if (chapters.isEmpty()) chapters = p.getChapters(-1).orEmpty().map { Chapter(it.timeOffset, it.name?.takeIf(String::isNotBlank)) }.takeIf { it.size > 1 }.orEmpty()
+                readPicture(engine)
+                if (chapters.isEmpty()) chapters = engine.getChapters(-1).orEmpty().map { Chapter(it.timeOffset, it.name?.takeIf(String::isNotBlank)) }.takeIf { it.size > 1 }.orEmpty()
             }
             MediaPlayer.Event.EndReached -> {
-                current?.let { c.resume.keep(it, duration, duration) }
+                current?.let { container.resume.keep(it, duration, duration) }
                 playing = false
                 if (settings.value?.video?.playNext != false && hasNext) open(index + 1) else ended = true
             }
@@ -497,42 +497,42 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
     }
 
     // The size of the picture VLC shows, turned as the file says; its GL output tells no layout of its own.
-    private fun readPicture(p: MediaPlayer) {
-        val v = p.currentVideoTrack ?: return
-        if (v.width <= 0 || v.height <= 0) return
-        val ratio = if (v.sarNum > 0 && v.sarDen > 0) v.sarNum.toFloat() / v.sarDen else 1f
-        size = if (v.orientation in TURNED) Picture(v.height, v.width, 1f / ratio) else Picture(v.width, v.height, ratio)
+    private fun readPicture(engine: MediaPlayer) {
+        val track = engine.currentVideoTrack ?: return
+        if (track.width <= 0 || track.height <= 0) return
+        val ratio = if (track.sarNum > 0 && track.sarDen > 0) track.sarNum.toFloat() / track.sarDen else 1f
+        size = if (track.orientation in TURNED) Picture(track.height, track.width, 1f / ratio) else Picture(track.width, track.height, ratio)
     }
 
     // VLC's tracks as Media3's formats, which the screen names them by.
-    private fun readTracks(p: MediaPlayer) {
-        val media = p.media
+    private fun readTracks(engine: MediaPlayer) {
+        val media = engine.media
         val details = try {
             (0 until (media?.trackCount ?: 0)).mapNotNull { media?.getTrack(it) }.associateBy { it.id }
         } finally {
             media?.release()
         }
         fun choices(list: Array<MediaPlayer.TrackDescription>?, selected: Int, type: Int): List<Choice> =
-            list.orEmpty().filter { it.id >= 0 }.map { d ->
-                val t = details[d.id]
+            list.orEmpty().filter { it.id >= 0 }.map { described ->
+                val detail = details[described.id]
                 val made = Format.Builder()
-                    .setId(d.id.toString())
-                    .setSampleMimeType(mimeOf(t?.fourcc, type))
-                    .setLanguage(t?.language?.takeIf(String::isNotBlank))
-                    .setLabel(t?.description?.takeIf(String::isNotBlank))
-                if (t is IMedia.AudioTrack) made.setChannelCount(t.channels).setSampleRate(t.rate)
-                if (t != null && t.bitrate > 0) made.setAverageBitrate(t.bitrate)
-                Choice(d.id, made.build(), d.id == selected)
+                    .setId(described.id.toString())
+                    .setSampleMimeType(mimeOf(detail?.fourcc, type))
+                    .setLanguage(detail?.language?.takeIf(String::isNotBlank))
+                    .setLabel(detail?.description?.takeIf(String::isNotBlank))
+                if (detail is IMedia.AudioTrack) made.setChannelCount(detail.channels).setSampleRate(detail.rate)
+                if (detail != null && detail.bitrate > 0) made.setAverageBitrate(detail.bitrate)
+                Choice(described.id, made.build(), described.id == selected)
             }
-        audioTracks = choices(p.audioTracks, p.audioTrack, IMedia.Track.Type.Audio)
-        subtitles = choices(p.spuTracks, p.spuTrack, IMedia.Track.Type.Text)
-        subtitlesOff = p.spuTrack < 0
+        audioTracks = choices(engine.audioTracks, engine.audioTrack, IMedia.Track.Type.Audio)
+        subtitles = choices(engine.spuTracks, engine.spuTrack, IMedia.Track.Type.Text)
+        subtitlesOff = engine.spuTrack < 0
         // What Media3 cannot read (WMV, RealMedia) VLC still tells the codec, size and rate of.
         if (format == null) {
-            (details.values.firstOrNull { it is IMedia.VideoTrack } as? IMedia.VideoTrack)?.let { v ->
-                val found = Format.Builder().setSampleMimeType(mimeOf(v.fourcc, IMedia.Track.Type.Video)).setWidth(v.width).setHeight(v.height)
-                    .setFrameRate(if (v.frameRateDen > 0) v.frameRateNum.toFloat() / v.frameRateDen else Format.NO_VALUE.toFloat())
-                    .setAverageBitrate(v.bitrate.takeIf { it > 0 } ?: Format.NO_VALUE)
+            (details.values.firstOrNull { it is IMedia.VideoTrack } as? IMedia.VideoTrack)?.let { picture ->
+                val found = Format.Builder().setSampleMimeType(mimeOf(picture.fourcc, IMedia.Track.Type.Video)).setWidth(picture.width).setHeight(picture.height)
+                    .setFrameRate(if (picture.frameRateDen > 0) picture.frameRateNum.toFloat() / picture.frameRateDen else Format.NO_VALUE.toFloat())
+                    .setAverageBitrate(picture.bitrate.takeIf { it > 0 } ?: Format.NO_VALUE)
                     .build()
                 format = found
                 judge(found)
@@ -540,12 +540,12 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
         }
     }
 
-    // Where the picture of [f] is decoded, once known for the video on now.
-    private fun judge(f: Format) {
+    // Where the picture of [chosen] is decoded, once known for the video on now.
+    private fun judge(chosen: Format) {
         val id = current
         viewModelScope.launch {
-            val decoder = withContext(Dispatchers.Default) { hardwareFor(f) }
-            if (current != id || format !== f) return@launch
+            val decoder = withContext(Dispatchers.Default) { hardwareFor(chosen) }
+            if (current != id || format !== chosen) return@launch
             hardwareDecoder = decoder
             hardware = decoder != null
         }
@@ -553,21 +553,21 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
 
     /** Plays [choice], or turns subtitles off when it is null. */
     fun choose(type: Int, choice: Choice?) {
-        val p = player ?: return
-        if (type == C.TRACK_TYPE_AUDIO) choice?.let { p.audioTrack = it.id } else p.spuTrack = choice?.id ?: -1
-        readTracks(p)
+        val engine = player ?: return
+        if (type == C.TRACK_TYPE_AUDIO) choice?.let { engine.audioTrack = it.id } else engine.spuTrack = choice?.id ?: -1
+        readTracks(engine)
     }
 
     fun toggle() = if (playing) pause() else play()
 
     fun play() {
-        val p = player ?: return
+        val engine = player ?: return
         // Failed, it is tried again; seen to its end, it starts over.
         if (failed || ended) {
             open(index)
             return
         }
-        if (gainFocus()) p.play()
+        if (gainFocus()) engine.play()
     }
 
     fun pause() {
@@ -576,16 +576,16 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
 
     /** Goes on from where the video was left, or plays it from its start. */
     fun answer(goOn: Boolean) {
-        val p = player ?: return
+        val engine = player ?: return
         if (asking == null) return
         asking = null
-        if (!goOn) p.time = 0
+        if (!goOn) engine.time = 0
         play()
     }
 
     fun seek(to: Long) {
-        val p = player ?: return
-        p.time = to.coerceIn(0, p.length.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        val engine = player ?: return
+        engine.time = to.coerceIn(0, engine.length.takeIf { it > 0 } ?: Long.MAX_VALUE)
     }
 
     fun skip(by: Long) = seek(position + by)
@@ -625,9 +625,9 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
     val position: Long get() = asking ?: player?.time?.coerceAtLeast(0) ?: 0L
 
     private fun keep() {
-        val p = player ?: return
+        val engine = player ?: return
         val id = current ?: return
-        if (resuming != Resuming.NEVER && asking == null) c.resume.keep(id, p.time, p.length)
+        if (resuming != Resuming.NEVER && asking == null) container.resume.keep(id, engine.time, engine.length)
     }
 
     // The sound of a video takes the speaker from music; losing it for good or for a while pauses the video.
@@ -664,17 +664,17 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
 
     // VLC stops by waiting on its threads, which a decoder or the fonts may hold for seconds: never on the main thread.
     private fun retire() {
-        val p = player
+        val engine = player
         val libVlc = vlc
         val fd = descriptor
         player = null
         vlc = null
         descriptor = null
-        p?.setEventListener(null)
-        p?.vlcVout?.takeIf { it.areViewsAttached() }?.detachViews()
-        c.scope.launch(Dispatchers.Default) {
-            p?.stop()
-            p?.release()
+        engine?.setEventListener(null)
+        engine?.vlcVout?.takeIf { it.areViewsAttached() }?.detachViews()
+        container.scope.launch(Dispatchers.Default) {
+            engine?.stop()
+            engine?.release()
             libVlc?.release()
             fd?.let { runCatching { it.close() } }
         }
@@ -716,7 +716,7 @@ class VideoViewModel(val path: String, private val app: Application) : ViewModel
         val HEVC_PROFILES = mapOf(1 to CodecProfileLevel.HEVCProfileMain, 2 to CodecProfileLevel.HEVCProfileMain10)
 
         // VLC's codecs, by their four characters, as Media3's types.
-        fun mimeOf(fourcc: Int?, type: Int): String = when (fourcc?.let { f -> String(CharArray(4) { (f shr (8 * it) and 0xFF).toChar() }).trim().lowercase() }) {
+        fun mimeOf(fourcc: Int?, type: Int): String = when (fourcc?.let { code -> String(CharArray(4) { (code shr (8 * it) and 0xFF).toChar() }).trim().lowercase() }) {
             "h264", "avc1" -> MimeTypes.VIDEO_H264
             "hevc", "h265" -> MimeTypes.VIDEO_H265
             "av01" -> MimeTypes.VIDEO_AV1

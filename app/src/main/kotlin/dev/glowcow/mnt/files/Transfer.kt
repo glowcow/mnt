@@ -69,6 +69,8 @@ class Transfer(private val files: FileStore, private val onProgress: (name: Stri
             }
             val part = if (files.renames(archive.target)) Paths.child(Paths.parent(archive.target), ".${Paths.name(archive.target)}.part") else archive.target
             try {
+                // Left by an unpacking that was cut short.
+                if (part != archive.target) clear(part)
                 if (!files.mkdir(part)) return@forEach fail()
                 for (node in nodes) place(node.path, part, move = false, Conflict.REPLACE)
                 flush()
@@ -76,9 +78,9 @@ class Transfer(private val files: FileStore, private val onProgress: (name: Stri
                     clear(part)
                     fail()
                 }
-            } catch (e: Exception) {
+            } catch (error: Exception) {
                 withContext(NonCancellable) { clear(part) }
-                throw e
+                throw error
             }
         }
     }
@@ -111,9 +113,9 @@ class Transfer(private val files: FileStore, private val onProgress: (name: Stri
                 files.remove(part)
                 fail()
             }
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             withContext(NonCancellable) { files.remove(part) }
-            throw e
+            throw error
         }
     }
 
@@ -140,8 +142,8 @@ class Transfer(private val files: FileStore, private val onProgress: (name: Stri
         // A server that could not tell whether the name is taken is not written to: the file there may be one to keep.
         val taken = try {
             files.lookUp(target)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
             return fail()
         }
@@ -195,9 +197,9 @@ class Transfer(private val files: FileStore, private val onProgress: (name: Stri
             withContext(Dispatchers.IO) {
                 open().use { input ->
                     files.write(part, node.size).use { output ->
-                        pump(input) { buffer, n ->
-                            output.write(buffer, 0, n)
-                            done += n
+                        pump(input) { buffer, count ->
+                            output.write(buffer, 0, count)
+                            done += count
                             onProgress(node.name, done, total)
                         }
                     }
@@ -207,9 +209,9 @@ class Transfer(private val files: FileStore, private val onProgress: (name: Stri
             if (part == target || files.rename(part, target)) return true
             files.remove(part)
             return false
-        } catch (e: CancellationException) {
+        } catch (error: CancellationException) {
             withContext(NonCancellable) { files.remove(part) }
-            throw e
+            throw error
         } catch (_: Exception) {
             files.remove(part)
             return false
@@ -225,22 +227,22 @@ class Transfer(private val files: FileStore, private val onProgress: (name: Stri
                 while (true) {
                     ensureActive()
                     val buffer = spare.tryReceive().getOrNull() ?: ByteArray(BUFFER)
-                    var n = 0
-                    while (n < buffer.size) {
+                    var filledTo = 0
+                    while (filledTo < buffer.size) {
                         // Interruptible: Stop lets go of a read that goes a long way through an archive.
-                        val got = runInterruptible { input.read(buffer, n, buffer.size - n) }
+                        val got = runInterruptible { input.read(buffer, filledTo, buffer.size - filledTo) }
                         if (got < 0) break
-                        n += got
+                        filledTo += got
                     }
-                    if (n > 0) filled.send(buffer to n)
-                    if (n < buffer.size) break
+                    if (filledTo > 0) filled.send(buffer to filledTo)
+                    if (filledTo < buffer.size) break
                 }
             } finally {
                 filled.close()
             }
         }
-        for ((buffer, n) in filled) {
-            take(buffer, n)
+        for ((buffer, count) in filled) {
+            take(buffer, count)
             spare.trySend(buffer)
         }
     }
@@ -268,10 +270,10 @@ class Transfer(private val files: FileStore, private val onProgress: (name: Stri
             val buffer = ByteArray(BUFFER)
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val n = it.read(buffer)
-                if (n < 0) break
-                zip.write(buffer, 0, n)
-                done += n
+                val count = it.read(buffer)
+                if (count < 0) break
+                zip.write(buffer, 0, count)
+                done += count
                 onProgress(node.name, done, total)
             }
             zip.closeEntry()

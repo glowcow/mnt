@@ -76,10 +76,21 @@ class UpnpPlayer(
         }
     }
 
+    private val asking = AtomicBoolean(false)
+
     private val poll = object : Runnable {
         override fun run() {
             if (released) return
-            net.execute { ask() }
+            // A renderer slower than the questions gets the next one after it has answered.
+            if (asking.compareAndSet(false, true)) {
+                net.execute {
+                    try {
+                        ask()
+                    } finally {
+                        asking.set(false)
+                    }
+                }
+            }
             main.postDelayed(this, POLL_MS)
         }
     }
@@ -87,7 +98,7 @@ class UpnpPlayer(
     init {
         net.execute {
             runCatching { renderer.rendering?.let { Soap.call(it, renderer.renderingType!!, "GetVolume", "InstanceID" to "0", "Channel" to "Master") }?.get("CurrentVolume")?.toIntOrNull() }
-                .getOrNull()?.let { v -> main.post { volume = v; invalidateState() } }
+                .getOrNull()?.let { level -> main.post { volume = level; invalidateState() } }
         }
         main.postDelayed(poll, POLL_MS)
     }
@@ -221,7 +232,7 @@ class UpnpPlayer(
         given = null
         if (items.isEmpty()) return
         val playing = items[index]
-        val back = was.filter { w -> items.any { it === w } } + items.filter { i -> was.none { it === i } }
+        val back = was.filter { item -> items.any { it === item } } + items.filter { i -> was.none { it === i } }
         val at = back.indexOfFirst { it === playing }.coerceAtLeast(0)
         loaded = if (loaded == index) at else -1
         items = back
@@ -235,8 +246,8 @@ class UpnpPlayer(
         if (volumeQueued.compareAndSet(false, true)) {
             loudness.execute {
                 volumeQueued.set(false)
-                val v = volume
-                runCatching { renderer.rendering?.let { Soap.call(it, renderer.renderingType!!, "SetVolume", "InstanceID" to "0", "Channel" to "Master", "DesiredVolume" to v.toString()) } }
+                val level = volume
+                runCatching { renderer.rendering?.let { Soap.call(it, renderer.renderingType!!, "SetVolume", "InstanceID" to "0", "Channel" to "Master", "DesiredVolume" to level.toString()) } }
             }
         }
         return done()
@@ -348,9 +359,9 @@ class UpnpPlayer(
                         invalidateState()
                     }
                 }
-            } catch (e: Exception) {
+            } catch (failure: Exception) {
                 main.post {
-                    error = PlaybackException(e.message, e, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+                    error = PlaybackException(failure.message, failure, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
                     state = Player.STATE_IDLE
                     playWhenReady = false
                     invalidateState()

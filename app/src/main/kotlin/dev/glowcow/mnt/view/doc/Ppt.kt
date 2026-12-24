@@ -8,30 +8,30 @@ import java.io.IOException
 object Ppt {
     private class Rec(val instance: Int, val type: Int, val start: Int, val end: Int, val container: Boolean)
 
-    private fun rec(b: ByteArray, at: Int): Rec? {
-        if (at + 8 > b.size || at < 0) return null
-        val verInst = u16(b, at)
-        val length = u32(b, at + 4)
+    private fun rec(bytes: ByteArray, at: Int): Rec? {
+        if (at + 8 > bytes.size || at < 0) return null
+        val verInst = u16(bytes, at)
+        val length = u32(bytes, at + 4)
         if (length < 0) return null
-        return Rec(verInst ushr 4, u16(b, at + 2), at + 8, minOf(b.size, at + 8 + length), verInst and 0x0F == 0x0F)
+        return Rec(verInst ushr 4, u16(bytes, at + 2), at + 8, minOf(bytes.size, at + 8 + length), verInst and 0x0F == 0x0F)
     }
 
-    private fun children(b: ByteArray, parent: Rec): List<Rec> {
+    private fun children(bytes: ByteArray, parent: Rec): List<Rec> {
         val out = ArrayList<Rec>()
         var at = parent.start
         while (at < parent.end) {
-            val r = rec(b, at) ?: break
-            out += r
-            if (r.end <= at) break
-            at = r.end
+            val child = rec(bytes, at) ?: break
+            out += child
+            if (child.end <= at) break
+            at = child.end
         }
         return out
     }
 
-    private fun walk(b: ByteArray, parent: Rec, each: (Rec) -> Unit) {
-        for (r in children(b, parent)) {
-            each(r)
-            if (r.container) walk(b, r, each)
+    private fun walk(bytes: ByteArray, parent: Rec, each: (Rec) -> Unit) {
+        for (child in children(bytes, parent)) {
+            each(child)
+            if (child.container) walk(bytes, child, each)
         }
     }
 
@@ -55,7 +55,7 @@ object Ppt {
                 val head = u32(doc, at)
                 val first = head and 0xFFFFF
                 val count = head ushr 20
-                for (k in 0 until count) persist.putIfAbsent(first + k, u32(doc, at + 4 + k * 4))
+                for (index in 0 until count) persist.putIfAbsent(first + index, u32(doc, at + 4 + index * 4))
                 at += 4 + count * 4
             }
             val previous = u32(doc, ue.start + 8)
@@ -66,11 +66,11 @@ object Ppt {
 
         // Pictures are kept in one store and named by their place in it, from 1.
         val blips = ArrayList<ByteArray?>()
-        walk(doc, document) { r ->
-            if (r.type != 0xF007) return@walk
-            val delay = u32(doc, r.start + 28)
-            val name = doc[r.start + 33].toInt() and 0xFF
-            blips += if (delay == -1 || pics == null) image(doc, r.start + 36 + name, r.end) else rec(pics, delay)?.let { image(pics, it.start, it.end) }
+        walk(doc, document) { found ->
+            if (found.type != 0xF007) return@walk
+            val delay = u32(doc, found.start + 28)
+            val name = doc[found.start + 33].toInt() and 0xFF
+            blips += if (delay == -1 || pics == null) image(doc, found.start + 36 + name, found.end) else rec(pics, delay)?.let { image(pics, it.start, it.end) }
         }
 
         val out = StringBuilder()
@@ -85,19 +85,19 @@ object Ppt {
             out.append("<section class=\"slide\"><div class=\"no\">").append(number).append("</div>")
             texts.forEach { (type, text) -> paragraph(out, type, text) }
             persist[slideRef]?.let { rec(doc, it) }?.let { slide ->
-                walk(doc, slide) { r ->
-                    when (r.type) {
+                walk(doc, slide) { found ->
+                    when (found.type) {
                         // Text in boxes of its own; a box that refers to the list's text was shown already.
                         0xF00D -> {
                             var type = 4
-                            for (c in children(doc, r)) when (c.type) {
-                                0x0F9F -> type = u32(doc, c.start)
-                                0x0FA0, 0x0FA8 -> paragraph(out, type, text(doc, c))
+                            for (child in children(doc, found)) when (child.type) {
+                                0x0F9F -> type = u32(doc, child.start)
+                                0x0FA0, 0x0FA8 -> paragraph(out, type, text(doc, child))
                             }
                         }
                         0xF00B -> {
-                            var at = r.start
-                            for (k in 0 until r.instance) {
+                            var at = found.start
+                            for (index in 0 until found.instance) {
                                 val opid = u16(doc, at)
                                 if (opid and 0x3FFF == 0x0104) blips.getOrNull(u32(doc, at + 2) - 1)?.let {
                                     pictures += it
@@ -114,14 +114,14 @@ object Ppt {
         }
         if (list != null) {
             var type = 4
-            for (r in children(doc, list)) {
-                when (r.type) {
+            for (child in children(doc, list)) {
+                when (child.type) {
                     0x03F3 -> {
                         if (slideRef >= 0 || texts.isNotEmpty()) flush()
-                        slideRef = u32(doc, r.start)
+                        slideRef = u32(doc, child.start)
                     }
-                    0x0F9F -> type = u32(doc, r.start)
-                    0x0FA0, 0x0FA8 -> texts += type to text(doc, r)
+                    0x0F9F -> type = u32(doc, child.start)
+                    0x0FA0, 0x0FA8 -> texts += type to text(doc, child)
                 }
             }
             flush()
@@ -129,18 +129,18 @@ object Ppt {
         return Converted(listOf(Converted.Part("", out.toString())), { name -> name.removePrefix("pic").toIntOrNull()?.let { pictures.getOrNull(it) } })
     }
 
-    private fun scan(b: ByteArray, type: Int): Rec? {
+    private fun scan(bytes: ByteArray, type: Int): Rec? {
         var at = 0
-        while (at + 8 <= b.size) {
-            val r = rec(b, at) ?: return null
-            if (r.type == type) return r
-            at = r.end
+        while (at + 8 <= bytes.size) {
+            val found = rec(bytes, at) ?: return null
+            if (found.type == type) return found
+            at = found.end
         }
         return null
     }
 
-    private fun text(b: ByteArray, r: Rec): String =
-        if (r.type == 0x0FA0) String(b, r.start, r.end - r.start, Charsets.UTF_16LE) else String(b, r.start, r.end - r.start, Charsets.ISO_8859_1)
+    private fun text(bytes: ByteArray, record: Rec): String =
+        if (record.type == 0x0FA0) String(bytes, record.start, record.end - record.start, Charsets.UTF_16LE) else String(bytes, record.start, record.end - record.start, Charsets.ISO_8859_1)
 
     // Title and centred title are headings; other text keeps its lines as paragraphs.
     private fun paragraph(out: StringBuilder, type: Int, text: String) {
@@ -154,14 +154,14 @@ object Ppt {
     }
 
     // An image inside a blip record: from its PNG or JPEG signature to the end of the record.
-    private fun image(b: ByteArray, from: Int, to: Int): ByteArray? {
-        var k = from
-        val end = minOf(to, b.size)
-        while (k < end - 8) {
-            val v = b[k].toInt() and 0xFF
-            if (v == 0x89 && b[k + 1] == 'P'.code.toByte() && b[k + 2] == 'N'.code.toByte() && b[k + 3] == 'G'.code.toByte()) return b.copyOfRange(k, end)
-            if (v == 0xFF && (b[k + 1].toInt() and 0xFF) == 0xD8 && (b[k + 2].toInt() and 0xFF) == 0xFF) return b.copyOfRange(k, end)
-            k++
+    private fun image(bytes: ByteArray, from: Int, to: Int): ByteArray? {
+        var pos = from
+        val end = minOf(to, bytes.size)
+        while (pos < end - 8) {
+            val marker = bytes[pos].toInt() and 0xFF
+            if (marker == 0x89 && bytes[pos + 1] == 'P'.code.toByte() && bytes[pos + 2] == 'N'.code.toByte() && bytes[pos + 3] == 'G'.code.toByte()) return bytes.copyOfRange(pos, end)
+            if (marker == 0xFF && (bytes[pos + 1].toInt() and 0xFF) == 0xD8 && (bytes[pos + 2].toInt() and 0xFF) == 0xFF) return bytes.copyOfRange(pos, end)
+            pos++
         }
         return null
     }

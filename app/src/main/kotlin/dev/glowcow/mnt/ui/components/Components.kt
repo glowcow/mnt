@@ -67,7 +67,7 @@ enum class TopTab(val icon: ImageVector, val label: Int) {
  */
 @Composable
 fun BottomBar(current: TopTab?, onSelect: (TopTab) -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val folder = LocalFolderTab.current
     val memory = LocalFolderShown.current
     val shown = remember { MutableTransitionState(memory.shown) }
@@ -79,12 +79,12 @@ fun BottomBar(current: TopTab?, onSelect: (TopTab) -> Unit) {
     IslandIcons {
         for (tab in TopTab.entries) {
             if (tab != TopTab.FILES) {
-                IconButton48(tab.icon, stringResource(tab.label), tint = if (tab == current) c.text else c.muted, size = 24.dp) { onSelect(tab) }
+                IconButton48(tab.icon, stringResource(tab.label), tint = if (tab == current) colors.text else colors.muted, size = 24.dp) { onSelect(tab) }
                 continue
             }
             // The house and the folder in one piece, so the gap before the folder grows with it.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton48(tab.icon, stringResource(tab.label), tint = if (tab == current) c.text else c.muted, size = 24.dp) { onSelect(tab) }
+                IconButton48(tab.icon, stringResource(tab.label), tint = if (tab == current) colors.text else colors.muted, size = 24.dp) { onSelect(tab) }
                 AnimatedVisibility(
                     shown,
                     enter = expandHorizontally(tween(FOLDER_MS), Alignment.Start) + fadeIn(tween(FOLDER_MS)),
@@ -92,7 +92,7 @@ fun BottomBar(current: TopTab?, onSelect: (TopTab) -> Unit) {
                 ) {
                     Row {
                         Spacer(Modifier.width(4.dp))
-                        IconButton48(MntIcons.Folder, stringResource(R.string.tab_folder), tint = if (current == null) c.text else c.muted, size = 24.dp) { if (current != null) open?.invoke() }
+                        IconButton48(MntIcons.Folder, stringResource(R.string.tab_folder), tint = if (current == null) colors.text else colors.muted, size = 24.dp) { if (current != null) open?.invoke() }
                     }
                 }
             }
@@ -163,19 +163,19 @@ fun IconButton48(
 /** The primary action of a page: a dark pill with a light label, 48 dp to touch. */
 @Composable
 fun PillButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     Box(
         Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = if (enabled) c.bg else c.muted,
+            color = if (enabled) colors.bg else colors.muted,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
             maxLines = 1,
             // One that cannot be used takes the colour of a block: a chip is lost on the ground of a grouped page.
-            modifier = Modifier.clip(CircleShape).background(if (enabled) c.text else c.group).padding(horizontal = 16.dp, vertical = 9.dp),
+            modifier = Modifier.clip(CircleShape).background(if (enabled) colors.text else colors.group).padding(horizontal = 16.dp, vertical = 9.dp),
         )
     }
 }
@@ -183,22 +183,22 @@ fun PillButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
 /** How far a transfer has got, 0–1: a thin bar that fills in the accent. */
 @Composable
 fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
-    val c = MntTheme.colors
-    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(c.chip)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).clip(CircleShape).background(c.accent))
+    val colors = MntTheme.colors
+    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(colors.chip)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).clip(CircleShape).background(colors.accent))
     }
 }
 
 /** What a page says when it has nothing to list: a title and a line under it, in the middle. */
 @Composable
 fun EmptyState(title: String, text: String? = null) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 32.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        if (text != null) Text(text, color = c.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+        Text(title, color = colors.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        if (text != null) Text(text, color = colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
     }
 }

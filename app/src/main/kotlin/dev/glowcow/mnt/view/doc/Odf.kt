@@ -22,7 +22,7 @@ object Odf {
             page.find("notes")?.let { notes ->
                 val text = StringBuilder()
                 // Only the frame of the notes: the others hold the slide's picture and its number.
-                notes.all("frame").filter { it.attr("class") == "notes" }.forEach { f -> f.child("text-box")?.let { writer.blocks(it, text) } }
+                notes.all("frame").filter { it.attr("class") == "notes" }.forEach { frame -> frame.child("text-box")?.let { writer.blocks(it, text) } }
                 if (text.isNotBlank()) out.append("<div class=\"muted\" style=\"font-size:13px;border-top:1px solid var(--line);margin-top:8px\">").append(text).append("</div>")
             }
             out.append("</section>")
@@ -44,45 +44,45 @@ object Odf {
                 val times = (column.attr("number-columns-repeated")?.toIntOrNull() ?: 1).coerceAtMost(Sheets.MAX_COLUMNS)
                 val width = styles.byName[column.attr("style-name")]?.child("table-column-properties")?.attr("column-width")?.let { points(it) }
                 val look = cells.index(column.attr("default-cell-style-name"))
-                for (k in col until minOf(col + times, Sheets.MAX_COLUMNS)) {
-                    if (width != null) sheet.widths[k] = width * 4 / 3 / digit
-                    if (column.attr("visibility") == "collapse") sheet.hiddenColumns += k
-                    if (look != 0) columnLooks[k] = look
+                for (filled in col until minOf(col + times, Sheets.MAX_COLUMNS)) {
+                    if (width != null) sheet.widths[filled] = width * 4 / 3 / digit
+                    if (column.attr("visibility") == "collapse") sheet.hiddenColumns += filled
+                    if (look != 0) columnLooks[filled] = look
                 }
                 col += times
             }
-            var r = 0
+            var rowAt = 0
             for (row in rows(table)) {
                 val repeat = row.attr("number-rows-repeated")?.toIntOrNull() ?: 1
                 // A row repeated thousands of times is the empty rest of the sheet.
                 if (row.children("table-cell").all { it.nodes.isEmpty() } && repeat > 1) {
-                    r += repeat
+                    rowAt += repeat
                     continue
                 }
                 val height = styles.byName[row.attr("style-name")]?.child("table-row-properties")?.attr("row-height")?.let { points(it) }
                 val rowLook = cells.index(row.attr("default-cell-style-name"))
                 repeat(minOf(repeat, 1000)) {
-                    if (height != null) sheet.heights[r] = height
-                    if (row.attr("visibility") == "collapse") sheet.hiddenRows += r
-                    var c = 0
+                    if (height != null) sheet.heights[rowAt] = height
+                    if (row.attr("visibility") == "collapse") sheet.hiddenRows += rowAt
+                    var column = 0
                     for (cell in row.elements) {
                         if (cell.local != "table-cell" && cell.local != "covered-table-cell") continue
                         val times = cell.attr("number-columns-repeated")?.toIntOrNull() ?: 1
-                        val text = cell.children("p").joinToString("\n") { p -> plain(p) }
+                        val text = cell.children("p").joinToString("\n") { paragraph -> plain(paragraph) }
                         val number = cell.attr("value-type") in setOf("float", "percentage", "currency")
-                        for (k in 0 until minOf(times, Sheets.MAX_COLUMNS - c)) {
-                            val look = cell.attr("style-name")?.let { cells.index(it) } ?: columnLooks[c + k] ?: rowLook
-                            sheet.put(r, c + k, if (cell.local == "table-cell") text else "", number, look)
+                        for (copy in 0 until minOf(times, Sheets.MAX_COLUMNS - column)) {
+                            val look = cell.attr("style-name")?.let { cells.index(it) } ?: columnLooks[column + copy] ?: rowLook
+                            sheet.put(rowAt, column + copy, if (cell.local == "table-cell") text else "", number, look)
                         }
                         if (cell.local == "table-cell" && text.isNotEmpty() || cell.attr("number-rows-spanned") != null || cell.attr("number-columns-spanned") != null) {
                             val spanR = cell.attr("number-rows-spanned")?.toIntOrNull() ?: 1
                             val spanC = cell.attr("number-columns-spanned")?.toIntOrNull() ?: 1
-                            if (spanR > 1 || spanC > 1) sheet.merge(r, c, r + spanR - 1, c + spanC - 1)
+                            if (spanR > 1 || spanC > 1) sheet.merge(rowAt, column, rowAt + spanR - 1, column + spanC - 1)
                         }
-                        c += times
-                        if (c > Sheets.MAX_COLUMNS) break
+                        column += times
+                        if (column > Sheets.MAX_COLUMNS) break
                     }
-                    r++
+                    rowAt++
                 }
             }
             Converted.Part(sheet.name, Sheets.html(sheet))
@@ -99,14 +99,14 @@ object Odf {
 
     /** A length of ODF (`2.1in`, `0.74pt`, `5mm`) in points. */
     private fun points(length: String): Float? {
-        val n = length.takeWhile { it.isDigit() || it == '.' || it == '-' }.toFloatOrNull() ?: return null
+        val number = length.takeWhile { it.isDigit() || it == '.' || it == '-' }.toFloatOrNull() ?: return null
         return when (length.drop(length.indexOfFirst { it.isLetter() }.coerceAtLeast(0)).lowercase()) {
-            "in" -> n * 72
-            "cm" -> n * 72 / 2.54f
-            "mm" -> n * 72 / 25.4f
-            "pc" -> n * 12
-            "px" -> n * 0.75f
-            else -> n
+            "in" -> number * 72
+            "cm" -> number * 72 / 2.54f
+            "mm" -> number * 72 / 25.4f
+            "pc" -> number * 12
+            "px" -> number * 0.75f
+            else -> number
         }
     }
 
@@ -127,11 +127,11 @@ object Odf {
 
         // A property of the style or of the nearest of its parents that has it.
         private fun prop(name: String, kind: String, attr: String): String? {
-            var s: String? = name
+            var current: String? = name
             repeat(8) {
-                val el = styles.byName[s] ?: return styles.cellDefault?.child(kind)?.attr(attr)
+                val el = styles.byName[current] ?: return styles.cellDefault?.child(kind)?.attr(attr)
                 el.child(kind)?.attr(attr)?.let { return it }
-                s = el.attr("parent-style-name") ?: return styles.cellDefault?.child(kind)?.attr(attr)
+                current = el.attr("parent-style-name") ?: return styles.cellDefault?.child(kind)?.attr(attr)
             }
             return null
         }
@@ -226,8 +226,8 @@ object Odf {
                 else -> default
             }
         }
-        val a = Paper.A4
-        return Paper(length("page-width", a.width), length("page-height", a.height), length("margin-top", a.top), length("margin-right", a.right), length("margin-bottom", a.bottom), length("margin-left", a.left))
+        val paper = Paper.A4
+        return Paper(length("page-width", paper.width), length("page-height", paper.height), length("margin-top", paper.top), length("margin-right", paper.right), length("margin-bottom", paper.bottom), length("margin-left", paper.left))
     }
 
     private fun open(file: File, read: (Package, El, Styles) -> List<Converted.Part>): Converted {
@@ -246,8 +246,8 @@ object Odf {
                 .filter { it.elements.firstOrNull()?.local == "list-level-style-number" }
                 .mapNotNull { it.attr("name") }.toSet()
             val tags = all
-                .associate { s ->
-                    val props = s.child("text-properties")
+                .associate { style ->
+                    val props = style.child("text-properties")
                     val tags = buildSet {
                         if (props?.attr("font-weight") == "bold") add("b")
                         if (props?.attr("font-style") == "italic") add("i")
@@ -255,14 +255,14 @@ object Odf {
                         if (props?.attr("text-line-through-style").let { it != null && it != "none" }) add("s")
                         props?.attr("text-position")?.let { if (it.startsWith("super")) add("sup") else if (it.startsWith("sub")) add("sub") }
                     }
-                    s.attr("name").orEmpty() to tags
+                    style.attr("name").orEmpty() to tags
                 }
             val before = all.filter { it.child("paragraph-properties")?.attr("break-before") == "page" }.mapNotNull { it.attr("name") }.toSet()
             val after = all.filter { it.child("paragraph-properties")?.attr("break-after") == "page" }.mapNotNull { it.attr("name") }.toSet()
             return Converted(read(pkg, content, Styles(tags, parents, hidden, numbered, before, after, byName, cellDefault)), { name -> pkg.bytes(name) }, pkg::close)
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             pkg.close()
-            throw e
+            throw error
         }
     }
 
@@ -283,11 +283,11 @@ object Odf {
 
         /** Whether a paragraph's style is, or is based on, [name]. */
         fun derives(style: String?, name: String): Boolean {
-            var s = style
+            var current = style
             repeat(6) {
-                if (s == null) return false
-                if (s == name) return true
-                s = parents[s]
+                if (current == null) return false
+                if (current == name) return true
+                current = parents[current]
             }
             return false
         }

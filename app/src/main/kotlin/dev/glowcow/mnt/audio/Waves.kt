@@ -38,10 +38,10 @@ class Waves(private val files: FileStore, private val cache: AudioCache, private
             withContext(Dispatchers.Default) {
                 val node = files.stat(id) ?: return@withContext null
                 val kept = File(dir, key("$KIND\u0000$id\u0000${node.size}\u0000${node.modified}"))
-                val wave = runCatching { kept.readBytes() }.getOrNull()?.takeIf { it.size == BINS }?.let { b -> FloatArray(BINS) { (b[it].toInt() and 0xFF) / 255f } }
-                    ?: measure(id, node.size)?.also { w ->
+                val wave = runCatching { kept.readBytes() }.getOrNull()?.takeIf { it.size == BINS }?.let { bytes -> FloatArray(BINS) { (bytes[it].toInt() and 0xFF) / 255f } }
+                    ?: measure(id, node.size)?.also { made ->
                         dir.mkdirs()
-                        runCatching { kept.writeBytes(ByteArray(BINS) { (w[it] * 255).toInt().toByte() }) }
+                        runCatching { kept.writeBytes(ByteArray(BINS) { (made[it] * 255).toInt().toByte() }) }
                     }
                 wave
             }?.also { known.put(id, it) }
@@ -82,12 +82,12 @@ class Waves(private val files: FileStore, private val cache: AudioCache, private
                 if (!inputDone) {
                     val at = codec.dequeueInputBuffer(TIMEOUT_US)
                     if (at >= 0) {
-                        val n = extractor.readSampleData(codec.getInputBuffer(at)!!, 0)
-                        if (n < 0) {
+                        val size = extractor.readSampleData(codec.getInputBuffer(at)!!, 0)
+                        if (size < 0) {
                             codec.queueInputBuffer(at, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            codec.queueInputBuffer(at, 0, n, extractor.sampleTime, 0)
+                            codec.queueInputBuffer(at, 0, size, extractor.sampleTime, 0)
                             extractor.advance()
                         }
                     }
@@ -100,8 +100,8 @@ class Waves(private val files: FileStore, private val cache: AudioCache, private
                         buffer.position(info.offset)
                         buffer.limit(info.offset + info.size)
                         val floats = codec.outputFormat.let { it.containsKey(MediaFormat.KEY_PCM_ENCODING) && it.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT }
-                        val b = ((info.presentationTimeUs * BINS) / duration).toInt().coerceIn(0, BINS - 1)
-                        add(buffer, floats, sums, counts, b)
+                        val bin = ((info.presentationTimeUs * BINS) / duration).toInt().coerceIn(0, BINS - 1)
+                        add(buffer, floats, sums, counts, bin)
                     }
                     codec.releaseOutputBuffer(out, false)
                     if (end) break
@@ -136,24 +136,24 @@ class Waves(private val files: FileStore, private val cache: AudioCache, private
 
     private fun add(buffer: ByteBuffer, floats: Boolean, sums: DoubleArray, counts: IntArray, bin: Int) {
         var sum = 0.0
-        var n = 0
+        var count = 0
         if (floats) {
-            val f = buffer.asFloatBuffer()
-            while (f.hasRemaining()) {
-                val v = f.get().toDouble()
-                sum += v * v
-                n++
+            val floats = buffer.asFloatBuffer()
+            while (floats.hasRemaining()) {
+                val value = floats.get().toDouble()
+                sum += value * value
+                count++
             }
         } else {
-            val s = buffer.asShortBuffer()
-            while (s.hasRemaining()) {
-                val v = s.get() / 32768.0
-                sum += v * v
-                n++
+            val shorts = buffer.asShortBuffer()
+            while (shorts.hasRemaining()) {
+                val value = shorts.get() / 32768.0
+                sum += value * value
+                count++
             }
         }
         sums[bin] += sum
-        counts[bin] += n
+        counts[bin] += count
     }
 
     private fun key(text: String): String = MessageDigest.getInstance("SHA-1").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }

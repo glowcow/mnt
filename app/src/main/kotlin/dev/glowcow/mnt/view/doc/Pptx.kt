@@ -25,9 +25,9 @@ object Pptx {
                 out.append("</section>")
             }
             return Converted(listOf(Converted.Part("", out.toString())), { name -> pkg.bytes(name) }, pkg::close)
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             pkg.close()
-            throw e
+            throw error
         }
     }
 
@@ -59,9 +59,9 @@ object Pptx {
 
     /** The paragraphs of a text body, with bullets where they are drawn. */
     internal fun paragraphs(body: El, rels: Rels): String = buildString {
-        for (p in body.children("p")) {
+        for (paragraph in body.children("p")) {
             val inner = StringBuilder()
-            for (el in p.elements) {
+            for (el in paragraph.elements) {
                 when (el.local) {
                     "r" -> {
                         val text = esc(el.child("t")?.text().orEmpty())
@@ -80,8 +80,8 @@ object Pptx {
                 }
             }
             if (inner.isBlank()) continue
-            val level = p.child("pPr")?.attr("lvl")?.toIntOrNull() ?: 0
-            val bullet = p.child("pPr")?.child("buChar")?.attr("char")
+            val level = paragraph.child("pPr")?.attr("lvl")?.toIntOrNull() ?: 0
+            val bullet = paragraph.child("pPr")?.child("buChar")?.attr("char")
             if (bullet != null || level > 0) {
                 append("<p style=\"margin:.2em 0 .2em ").append(1.2 * level + 0.4).append("em\">").append(bullet?.let { "${esc(it)} " } ?: "").append(inner).append("</p>")
             } else {

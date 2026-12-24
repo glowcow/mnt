@@ -60,14 +60,14 @@ fun BoxScope.Island(
     player: Boolean = true,
     content: (@Composable () -> Unit)?,
 ) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val density = LocalDensity.current
     val mini = if (player) LocalMiniPlayer.current else null
     var zone by remember { mutableStateOf(IntSize.Zero) }
     val spots = remember { Spots() }
     // Where a piece of glass of the zone lies on the page: the zone stands at the page's bottom, as wide as it.
     fun origin(of: LayoutCoordinates?): Offset {
-        val inZone = of?.let { spots.zone?.takeIf { z -> z.isAttached && it.isAttached }?.localPositionOf(it, Offset.Zero) } ?: Offset.Zero
+        val inZone = of?.let { spots.zone?.takeIf { place -> place.isAttached && it.isAttached }?.localPositionOf(it, Offset.Zero) } ?: Offset.Zero
         return Offset(inZone.x, pageSize().height - zone.height + inZone.y)
     }
     var islandSize by remember { mutableStateOf(IntSize.Zero) }
@@ -107,8 +107,8 @@ fun BoxScope.Island(
                     .onPlaced { spots.mini = it }
                     .onSizeChanged { size = it }
                     // Over a web view there is no page to blur: the mini player is opaque there.
-                    .then(if (glass) Modifier.shadow(SHADOW, ISLAND, ambientColor = SHADE, spotColor = SHADE).frosted(page, c.group) { origin(spots.mini) } else Modifier.shadow(SHADOW, ISLAND, ambientColor = SHADE, spotColor = SHADE).background(c.group, ISLAND))
-                    .border(1.dp, c.text.copy(alpha = GLASS_LINE), ISLAND)
+                    .then(if (glass) Modifier.shadow(SHADOW, ISLAND, ambientColor = SHADE, spotColor = SHADE).frosted(page, colors.group) { origin(spots.mini) } else Modifier.shadow(SHADOW, ISLAND, ambientColor = SHADE, spotColor = SHADE).background(colors.group, ISLAND))
+                    .border(1.dp, colors.text.copy(alpha = GLASS_LINE), ISLAND)
                     .clip(ISLAND)
                     .heightIn(min = 56.dp),
                 contentAlignment = Alignment.CenterStart,
@@ -125,13 +125,13 @@ fun BoxScope.Island(
                         when {
                             glass -> Modifier
                                 .shadow(SHADOW, ISLAND, ambientColor = SHADE, spotColor = SHADE)
-                                .frosted(page, c.group) { origin(spots.island) }
+                                .frosted(page, colors.group) { origin(spots.island) }
                             // The page draws the glass and the shadow: a shadow of the view's would show through the glass.
                             clear -> Modifier
-                            else -> Modifier.shadow(SHADOW, ISLAND, ambientColor = SHADE, spotColor = SHADE).background(c.group, ISLAND)
+                            else -> Modifier.shadow(SHADOW, ISLAND, ambientColor = SHADE, spotColor = SHADE).background(colors.group, ISLAND)
                         },
                     )
-                    .border(1.dp, c.text.copy(alpha = GLASS_LINE), ISLAND)
+                    .border(1.dp, colors.text.copy(alpha = GLASS_LINE), ISLAND)
                     .solid()
                     .heightIn(min = 56.dp),
                 contentAlignment = Alignment.Center,

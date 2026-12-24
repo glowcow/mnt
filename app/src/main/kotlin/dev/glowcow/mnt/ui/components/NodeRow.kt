@@ -89,7 +89,7 @@ fun nodeMeta(node: Node, holds: Holds? = null): String {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NodeRow(node: Node, subtitle: String, selected: Boolean = false, thumbnail: Bitmap? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     Column(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Row(
             // A hidden file is there but faint, the whole row of it.
@@ -99,8 +99,8 @@ fun NodeRow(node: Node, subtitle: String, selected: Boolean = false, thumbnail: 
         ) {
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 if (selected) {
-                    Box(Modifier.size(TICK).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-                        Icon(MntIcons.Check, null, tint = c.onAccent, modifier = Modifier.size(16.dp))
+                    Box(Modifier.size(TICK).clip(CircleShape).background(colors.accent), contentAlignment = Alignment.Center) {
+                        Icon(MntIcons.Check, null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
                     }
                 } else if (thumbnail != null) {
                     val image = remember(thumbnail) { thumbnail.asImageBitmap() }
@@ -110,13 +110,13 @@ fun NodeRow(node: Node, subtitle: String, selected: Boolean = false, thumbnail: 
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(node.name, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                Text(node.name, color = colors.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 // With nothing to say under it the name stands alone, in the middle of the row.
-                if (subtitle.isNotEmpty()) Text(subtitle, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                if (subtitle.isNotEmpty()) Text(subtitle, color = colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.StartEllipsis)
             }
         }
         // The line starts where the text does and ends where the page's margin begins.
-        Box(Modifier.padding(start = 68.dp, end = 16.dp).fillMaxWidth().height(1.dp).background(c.line))
+        Box(Modifier.padding(start = 68.dp, end = 16.dp).fillMaxWidth().height(1.dp).background(colors.line))
     }
 }
 

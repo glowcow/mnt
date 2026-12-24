@@ -81,10 +81,10 @@ object BackupArchive {
             val bytes = ByteArrayOutputStream()
             val buffer = ByteArray(64 * 1024)
             while (true) {
-                val n = zip.read(buffer)
-                if (n < 0) break
-                if (bytes.size() + n > MAX_MANIFEST) throw IOException("the backup is too large")
-                bytes.write(buffer, 0, n)
+                val count = zip.read(buffer)
+                if (count < 0) break
+                if (bytes.size() + count > MAX_MANIFEST) throw IOException("the backup is too large")
+                bytes.write(buffer, 0, count)
             }
             return json.decodeFromString<BackupManifest>(bytes.toString(Charsets.UTF_8.name()))
         }

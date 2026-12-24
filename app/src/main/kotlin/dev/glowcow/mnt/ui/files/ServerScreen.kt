@@ -52,9 +52,9 @@ sealed interface Checked {
     class Changed(val seen: String) : Checked
 }
 
-class ServerViewModel(id: String?, private val c: AppContainer) : ViewModel() {
+class ServerViewModel(id: String?, private val container: AppContainer) : ViewModel() {
     /** The server as the page has it now; a new one starts as an SMB share. */
-    val draft = MutableStateFlow(id?.let { c.connections.find(it) } ?: Connection(UUID.randomUUID().toString().take(8), Protocol.SMB))
+    val draft = MutableStateFlow(id?.let { container.connections.find(it) } ?: Connection(UUID.randomUUID().toString().take(8), Protocol.SMB))
 
     /** How the last try went; null before one and after anything was changed. */
     val checked = MutableStateFlow<Checked?>(null)
@@ -89,12 +89,12 @@ class ServerViewModel(id: String?, private val c: AppContainer) : ViewModel() {
                 changed != null -> Checked.Changed(changed)
                 else -> Checked.Failed(store.error.orEmpty())
             }
-            c.haptics.done(listed != null)
+            container.haptics.done(listed != null)
             withContext(Dispatchers.IO) { store.close() }
         }
     }
 
-    fun save() = c.connections.save(draft.value)
+    fun save() = container.connections.save(draft.value)
 }
 
 /** A server to add or to change: how it is spoken to, where it is, who asks. */

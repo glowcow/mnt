@@ -121,7 +121,7 @@ internal fun shownMetadata(playback: Playback): MediaMetadata {
  */
 @Composable
 fun MiniPlayer(playback: Playback, onOpen: () -> Unit, onDrag: (Float) -> Unit, onDragStop: (Float) -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     Row(
         Modifier
             .fillMaxWidth()
@@ -134,22 +134,22 @@ fun MiniPlayer(playback: Playback, onOpen: () -> Unit, onDrag: (Float) -> Unit, 
         PlayPause(playback, size = 24.dp)
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             val meta = shownMetadata(playback)
-            Text(title(meta, playback.current?.mediaId), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            artist(meta)?.let { Text(it, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text(title(meta, playback.current?.mediaId), color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            artist(meta)?.let { Text(it, color = colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         // Sound going elsewhere than the phone's own speaker shows where by its glyph before the cross.
         val casting = LocalContext.current.container.casting.target != null
         val headphones = rememberLocalOutput().headphones
         if (casting || headphones) {
-            val tint = if (casting) c.accent else c.muted
+            val tint = if (casting) colors.accent else colors.muted
             Icon(
                 if (casting) MntIcons.CastFilled else MntIcons.Headphones,
                 null,
                 tint = tint,
-                modifier = Modifier.padding(horizontal = 4.dp).size(20.dp).then(if (casting) Modifier.inked(c.accent) else Modifier),
+                modifier = Modifier.padding(horizontal = 4.dp).size(20.dp).then(if (casting) Modifier.inked(colors.accent) else Modifier),
             )
         }
-        IconButton48(MntIcons.Close, stringResource(R.string.player_close), tint = c.muted, size = 24.dp) { playback.close() }
+        IconButton48(MntIcons.Close, stringResource(R.string.player_close), tint = colors.muted, size = 24.dp) { playback.close() }
     }
 }
 
@@ -172,12 +172,12 @@ internal enum class PlayerSheet { QUEUE, DETAILS, CAST }
  */
 @Composable
 fun FullPlayer(playback: Playback, onDrag: (Float) -> Unit, onDragStop: (Float) -> Unit, onFolder: (String) -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     var sheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(c.groupBg)
+            .background(colors.groupBg)
             .solid()
             .draggable(rememberDraggableState(onDrag), Orientation.Vertical, onDragStopped = { onDragStop(it) })
             .statusBarsPadding()
@@ -230,7 +230,7 @@ fun FullPlayer(playback: Playback, onDrag: (Float) -> Unit, onDragStop: (Float) 
 
 @Composable
 private fun Cover(playback: Playback) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val meta = playback.metadata
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -241,14 +241,14 @@ private fun Cover(playback: Playback) {
             value = playback.tags.cover(meta.artworkData, art, px)
         }
         Box(
-            Modifier.size(side).shadow(12.dp, COVER, ambientColor = SHADE, spotColor = SHADE).clip(COVER).background(c.group),
+            Modifier.size(side).shadow(12.dp, COVER, ambientColor = SHADE, spotColor = SHADE).clip(COVER).background(colors.group),
             contentAlignment = Alignment.Center,
         ) {
             val shown = cover
             if (shown != null) {
                 Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
-                Icon(MntIcons.MusicNotes, null, tint = c.muted, modifier = Modifier.size(side / 4))
+                Icon(MntIcons.MusicNotes, null, tint = colors.muted, modifier = Modifier.size(side / 4))
             }
         }
     }
@@ -257,14 +257,14 @@ private fun Cover(playback: Playback) {
 /** The words of the track where the cover was: the line sung now stands out and is kept in sight; a tap on a line goes there. */
 @Composable
 private fun Words(playback: Playback) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val id = playback.current?.mediaId
     val lyrics by produceState<Lyrics?>(null, id, playback.heardWords) { value = id?.let { playback.lyrics(it) } }
     val now by rememberPosition(playback)
-    Box(Modifier.fillMaxSize().clip(COVER).background(c.group), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().clip(COVER).background(colors.group), contentAlignment = Alignment.Center) {
         val words = lyrics
         if (words == null) {
-            Text(stringResource(R.string.player_no_lyrics), color = c.muted, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
+            Text(stringResource(R.string.player_no_lyrics), color = colors.muted, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
             return@Box
         }
         val list = rememberLazyListState()
@@ -275,7 +275,7 @@ private fun Words(playback: Playback) {
                 val at = line.at
                 Text(
                     line.text.ifEmpty { "♪" },
-                    color = if (!words.timed || i == sung) c.text else c.muted,
+                    color = if (!words.timed || i == sung) colors.text else colors.muted,
                     fontSize = if (words.timed) 19.sp else 16.sp,
                     fontWeight = if (i == sung) FontWeight.Bold else FontWeight.Normal,
                     modifier = if (at != null) Modifier.fillMaxWidth().clickable { playback.seek(at) } else Modifier.fillMaxWidth(),
@@ -291,12 +291,12 @@ private fun Words(playback: Playback) {
  */
 @Composable
 private fun Titles(playback: Playback, onFolder: (String) -> Unit, modifier: Modifier = Modifier) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val meta = shownMetadata(playback)
     val id = playback.current?.mediaId
     Column(modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         ProvideTextStyle(TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold)) {
-            RunningText(title(meta, id), c.text, Modifier.fillMaxWidth())
+            RunningText(title(meta, id), colors.text, Modifier.fillMaxWidth())
         }
         val folder = id?.takeUnless(Sounds::web)?.let(Paths::parent)
         Column(
@@ -307,8 +307,8 @@ private fun Titles(playback: Playback, onFolder: (String) -> Unit, modifier: Mod
                 .then(if (folder != null) Modifier.clickable(role = Role.Button) { onFolder(folder) } else Modifier)
                 .padding(vertical = 4.dp),
         ) {
-            Text(artist(meta).orEmpty(), color = c.accent, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.inked(c.accent))
-            Text(meta.albumTitle?.toString().orEmpty(), color = c.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            Text(artist(meta).orEmpty(), color = colors.accent, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.inked(colors.accent))
+            Text(meta.albumTitle?.toString().orEmpty(), color = colors.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -328,7 +328,7 @@ private fun rememberPosition(playback: Playback): androidx.compose.runtime.State
  */
 @Composable
 private fun Seek(playback: Playback, waves: Boolean, modifier: Modifier = Modifier) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val now by rememberPosition(playback)
     var held by remember { mutableFloatStateOf(-1f) }
     val id = playback.current?.mediaId
@@ -358,11 +358,11 @@ private fun Seek(playback: Playback, waves: Boolean, modifier: Modifier = Modifi
                 // A plain line: played in the accent, the rest faint, a dot where it is.
                 val y = size.height / 2
                 val thick = TRACK.toPx()
-                val r = THUMB.toPx() / 2
-                val at = (size.width * fraction).coerceIn(r, size.width - r)
-                drawRoundRect(c.accent.copy(alpha = REST), Offset(0f, y - thick / 2), Size(size.width, thick), CornerRadius(thick / 2))
-                drawRoundRect(c.accent, Offset(0f, y - thick / 2), Size(at, thick), CornerRadius(thick / 2))
-                drawCircle(c.accent, r, Offset(at, y))
+                val radius = THUMB.toPx() / 2
+                val at = (size.width * fraction).coerceIn(radius, size.width - radius)
+                drawRoundRect(colors.accent.copy(alpha = REST), Offset(0f, y - thick / 2), Size(size.width, thick), CornerRadius(thick / 2))
+                drawRoundRect(colors.accent, Offset(0f, y - thick / 2), Size(at, thick), CornerRadius(thick / 2))
+                drawCircle(colors.accent, radius, Offset(at, y))
                 return@Canvas
             }
             val bar = BAR.toPx()
@@ -374,7 +374,7 @@ private fun Seek(playback: Playback, waves: Boolean, modifier: Modifier = Modifi
             for (i in 0 until count) {
                 val h = (level(wave, i, count) * base).coerceAtLeast(bar)
                 val played = (i + 0.5f) / count <= fraction
-                val colour = if (played) c.accent else c.accent.copy(alpha = REST)
+                val colour = if (played) colors.accent else colors.accent.copy(alpha = REST)
                 val x = start + i * step
                 drawRoundRect(colour, Offset(x, base - h), Size(bar, h), CornerRadius(bar / 2))
                 // A faint reflection under the line, as of a wave on water.
@@ -385,8 +385,8 @@ private fun Seek(playback: Playback, waves: Boolean, modifier: Modifier = Modifi
         Box(Modifier.fillMaxWidth()) {
             val style = TextStyle(fontFeatureSettings = "tnum")
             val at = (fraction * length).toLong()
-            Text(clock(at), color = c.muted, fontSize = 13.sp, style = style, modifier = Modifier.align(Alignment.CenterStart))
-            Text(if (length > 0) "-" + clock(length - at) else "", color = c.muted, fontSize = 13.sp, style = style, modifier = Modifier.align(Alignment.CenterEnd))
+            Text(clock(at), color = colors.muted, fontSize = 13.sp, style = style, modifier = Modifier.align(Alignment.CenterStart))
+            Text(if (length > 0) "-" + clock(length - at) else "", color = colors.muted, fontSize = 13.sp, style = style, modifier = Modifier.align(Alignment.CenterEnd))
         }
     }
 }
@@ -397,7 +397,7 @@ private fun level(wave: FloatArray?, i: Int, count: Int): Float {
     val from = i * Waves.BINS / count
     val to = ((i + 1) * Waves.BINS / count).coerceAtLeast(from + 1).coerceAtMost(Waves.BINS)
     var sum = 0f
-    for (b in from until to) sum += wave[b]
+    for (bin in from until to) sum += wave[bin]
     return (sum / (to - from)).coerceAtLeast(QUIET)
 }
 
@@ -433,17 +433,17 @@ private fun Middle(playback: Playback, waves: Boolean, modifier: Modifier = Modi
 /** A pill of how the track is coded. */
 @Composable
 private fun Badge(playback: Playback) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val id = playback.current?.mediaId
     val tag by produceState(id?.let(playback.tags::known), id) { value = id?.let { playback.tags.read(it) } }
     val text = coding(tag, id) ?: return
     Text(
         text,
-        color = c.muted,
+        color = colors.muted,
         fontSize = 12.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.clip(CircleShape).background(c.group).padding(horizontal = 10.dp, vertical = 3.dp),
+        modifier = Modifier.clip(CircleShape).background(colors.group).padding(horizontal = 10.dp, vertical = 3.dp),
     )
 }
 
@@ -453,11 +453,11 @@ private fun Badge(playback: Playback) {
  */
 @Composable
 private fun Output(modifier: Modifier = Modifier, onPick: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val target = LocalContext.current.container.casting.target
     val local = rememberLocalOutput()
-    val tint = if (target != null) c.accent else c.muted
-    val ink = if (target != null) Modifier.inked(c.accent) else Modifier
+    val tint = if (target != null) colors.accent else colors.muted
+    val ink = if (target != null) Modifier.inked(colors.accent) else Modifier
     Row(
         modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onPick).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -533,7 +533,7 @@ internal fun khz(rate: Int): String = if (rate % 1000 == 0) (rate / 1000).toStri
 
 @Composable
 private fun Transport(playback: Playback, modifier: Modifier = Modifier) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val repeat = playback.repeat
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         IconButton48(
@@ -545,47 +545,47 @@ private fun Transport(playback: Playback, modifier: Modifier = Modifier) {
                     else -> R.string.player_repeat_off
                 },
             ),
-            tint = if (repeat != Player.REPEAT_MODE_OFF) c.accent else c.muted,
+            tint = if (repeat != Player.REPEAT_MODE_OFF) colors.accent else colors.muted,
         ) { playback.switchRepeat() }
         IconButton48(MntIcons.SkipBack, stringResource(R.string.player_previous), size = 30.dp) { playback.previous() }
         Box(
-            Modifier.size(PLAY).clip(CircleShape).background(c.accent).clickable(role = Role.Button) { playback.toggle() },
+            Modifier.size(PLAY).clip(CircleShape).background(colors.accent).clickable(role = Role.Button) { playback.toggle() },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 if (playback.playing) MntIcons.Pause else MntIcons.Play,
                 stringResource(if (playback.playing) R.string.player_pause else R.string.player_play),
-                tint = c.onAccent,
+                tint = colors.onAccent,
                 modifier = Modifier.size(32.dp),
             )
-            if (playback.loading) CircularProgressIndicator(Modifier.size(PLAY), color = c.onAccent.copy(alpha = 0.5f), strokeWidth = 2.dp)
+            if (playback.loading) CircularProgressIndicator(Modifier.size(PLAY), color = colors.onAccent.copy(alpha = 0.5f), strokeWidth = 2.dp)
         }
         IconButton48(MntIcons.SkipForward, stringResource(R.string.player_next), size = 30.dp) { playback.next() }
-        IconButton48(MntIcons.Shuffle, stringResource(R.string.player_shuffle), tint = if (playback.shuffle) c.accent else c.muted) { playback.switchShuffle() }
+        IconButton48(MntIcons.Shuffle, stringResource(R.string.player_shuffle), tint = if (playback.shuffle) colors.accent else colors.muted) { playback.switchShuffle() }
     }
 }
 
 /** The row at the bottom: about the track, the queue, its words, where it plays. */
 @Composable
 private fun Actions(playback: Playback, lyrics: Boolean, modifier: Modifier, onLyrics: () -> Unit, onSheet: (PlayerSheet) -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val casting = LocalContext.current.container.casting
     val cast = casting.target != null
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         IconButton48(MntIcons.Info, stringResource(R.string.player_details), size = 24.dp) { onSheet(PlayerSheet.DETAILS) }
         IconButton48(MntIcons.Queue, stringResource(R.string.player_queue), size = 24.dp) { onSheet(PlayerSheet.QUEUE) }
-        IconButton48(if (lyrics) MntIcons.LyricsFilled else MntIcons.Lyrics, stringResource(R.string.player_lyrics), tint = if (lyrics) c.accent else c.text, size = 24.dp, onClick = onLyrics)
-        IconButton48(if (cast) MntIcons.CastFilled else MntIcons.Cast, stringResource(R.string.player_cast), tint = if (cast) c.accent else c.text, size = 24.dp) { onSheet(PlayerSheet.CAST) }
+        IconButton48(if (lyrics) MntIcons.LyricsFilled else MntIcons.Lyrics, stringResource(R.string.player_lyrics), tint = if (lyrics) colors.accent else colors.text, size = 24.dp, onClick = onLyrics)
+        IconButton48(if (cast) MntIcons.CastFilled else MntIcons.Cast, stringResource(R.string.player_cast), tint = if (cast) colors.accent else colors.text, size = 24.dp) { onSheet(PlayerSheet.CAST) }
     }
 }
 
 /** Minutes and seconds, hours when there are any. */
 internal fun clock(millis: Long): String {
     val seconds = (millis / 1000).coerceAtLeast(0)
-    val h = seconds / 3600
-    val m = seconds / 60 % 60
-    val s = seconds % 60
-    return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s)
+    val hours = seconds / 3600
+    val minutes = seconds / 60 % 60
+    val rest = seconds % 60
+    return if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, rest) else String.format(Locale.ROOT, "%d:%02d", minutes, rest)
 }
 
 private val COVER = RoundedCornerShape(16.dp)

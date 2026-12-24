@@ -37,17 +37,17 @@ class ArchivesTest {
         override fun next(): Header? {
             at++
             read = 0
-            val e = entries.getOrNull(at) ?: return null
-            return Header(e.name, e.kind, if (e.sized) e.data.size.toLong() else -1, 1_600_000_000_000, e.locked, zip = true, raw = raw, link = e.link?.toByteArray())
+            val entry = entries.getOrNull(at) ?: return null
+            return Header(entry.name, entry.kind, if (entry.sized) entry.data.size.toLong() else -1, 1_600_000_000_000, entry.locked, zip = true, raw = raw, link = entry.link?.toByteArray())
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             val data = entries[at].data
             if (read >= data.size) return -1
-            val n = minOf(length, data.size - read)
-            data.copyInto(buffer, offset, read, read + n)
-            read += n
-            return n
+            val count = minOf(length, data.size - read)
+            data.copyInto(buffer, offset, read, read + count)
+            read += count
+            return count
         }
 
         override fun close() = Unit
@@ -153,8 +153,8 @@ class ArchivesTest {
         try {
             files.read("${Archives.root(path)}/secret.txt")
             fail()
-        } catch (e: ArchiveException) {
-            assertEquals(Reason.LOCKED, e.reason)
+        } catch (error: ArchiveException) {
+            assertEquals(Reason.LOCKED, error.reason)
         }
     }
 

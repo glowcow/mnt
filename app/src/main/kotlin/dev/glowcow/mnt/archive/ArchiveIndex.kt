@@ -34,13 +34,13 @@ class ArchiveIndex private constructor(
     private val count = names.size
     private val table = Table(count).also { table -> for (i in 1 until count) table.put(i, parents[i], names[i], parents, names) }
 
-    // The entries of each folder, one after another: those of folder f are at firsts[f] until firsts[f + 1].
+    // The entries of each folder, one after another: those of a folder are at firsts[folder] until firsts[folder + 1].
     private val firsts = IntArray(count + 1)
     private val members = IntArray(maxOf(count - 1, 0))
 
     init {
         for (i in 1 until count) firsts[parents[i] + 1]++
-        for (f in 0 until count) firsts[f + 1] += firsts[f]
+        for (folder in 0 until count) firsts[folder + 1] += firsts[folder]
         val at = firsts.copyOf()
         for (i in 1 until count) members[at[parents[i]]++] = i
     }
@@ -93,9 +93,9 @@ class ArchiveIndex private constructor(
             val mask = slots.size - 1
             var i = hash(parent, name) and mask
             while (true) {
-                val e = slots[i]
-                if (e < 0) return -1
-                if (parents[e] == parent && names[e] == name) return e
+                val entry = slots[i]
+                if (entry < 0) return -1
+                if (parents[entry] == parent && names[entry] == name) return entry
                 i = (i + 1) and mask
             }
         }
@@ -104,7 +104,7 @@ class ArchiveIndex private constructor(
             if ((used + 1) * 2 > slots.size) {
                 val old = slots
                 slots = IntArray(old.size * 2) { -1 }
-                for (e in old) if (e >= 0) place(e, parents[e], names[e]!!)
+                for (entry in old) if (entry >= 0) place(entry, parents[entry], names[entry]!!)
             }
             place(entry, parent, name)
             used++
@@ -118,8 +118,8 @@ class ArchiveIndex private constructor(
         }
 
         private fun hash(parent: Int, name: String): Int {
-            val h = parent * -0x61c88647 xor name.hashCode()
-            return h xor (h ushr 16)
+            val hash = parent * -0x61c88647 xor name.hashCode()
+            return hash xor (hash ushr 16)
         }
 
         private companion object {
@@ -164,13 +164,13 @@ class ArchiveIndex private constructor(
         fun folder(i: Int): Boolean = flags[i].toInt() and FOLDER != 0
 
         private fun grow() {
-            val n = names.size * 2
-            names = names.copyOf(n)
-            parents = parents.copyOf(n)
-            sizes = sizes.copyOf(n)
-            times = times.copyOf(n)
-            ordinals = ordinals.copyOf(n)
-            flags = flags.copyOf(n)
+            val size = names.size * 2
+            names = names.copyOf(size)
+            parents = parents.copyOf(size)
+            sizes = sizes.copyOf(size)
+            times = times.copyOf(size)
+            ordinals = ordinals.copyOf(size)
+            flags = flags.copyOf(size)
         }
 
         @Suppress("UNCHECKED_CAST")
@@ -194,7 +194,7 @@ class ArchiveIndex private constructor(
          * called [stem]; folders no entry names are dated [born]. More than [limit] entries is refused.
          */
         suspend fun read(walk: Walk, stem: String, born: Long, limit: Int = Int.MAX_VALUE): ArchiveIndex {
-            val b = Builder(limit, born)
+            val builder = Builder(limit, born)
             val links = ArrayList<Pair<String, String>>()
             var ordinal = -1
 
@@ -202,10 +202,10 @@ class ArchiveIndex private constructor(
             fun folder(steps: List<String>): Int {
                 var at = 0
                 for (step in steps) {
-                    val found = b.find(at, step)
+                    val found = builder.find(at, step)
                     at = when {
-                        found < 0 -> b.add(at, step, FOLDER, 0, born, -1)
-                        !b.folder(found) -> found.also { b.set(it, FOLDER, 0, born, -1) }
+                        found < 0 -> builder.add(at, step, FOLDER, 0, born, -1)
+                        !builder.folder(found) -> found.also { builder.set(it, FOLDER, 0, born, -1) }
                         else -> found
                     }
                 }
@@ -216,13 +216,13 @@ class ArchiveIndex private constructor(
                 val steps = path.split('/').filter { it.isNotEmpty() }
                 val parent = folder(steps.dropLast(1))
                 val name = steps.last()
-                val found = b.find(parent, name)
+                val found = builder.find(parent, name)
                 val flag = if (directory) FOLDER else if (locked) LOCKED else 0
                 when {
-                    found < 0 -> b.add(parent, name, flag, if (directory) 0 else size, time, ordinal)
+                    found < 0 -> builder.add(parent, name, flag, if (directory) 0 else size, time, ordinal)
                     // A folder named by an entry of its own takes that entry's time; a file does not take a folder's place.
-                    directory -> if (!b.folder(found) || b.ordinals[found] < 0) b.set(found, FOLDER, 0, time, ordinal)
-                    !b.folder(found) -> b.set(found, flag, size, time, ordinal)
+                    directory -> if (!builder.folder(found) || builder.ordinals[found] < 0) builder.set(found, FOLDER, 0, time, ordinal)
+                    !builder.folder(found) -> builder.set(found, flag, size, time, ordinal)
                 }
             }
 
@@ -242,14 +242,14 @@ class ArchiveIndex private constructor(
                     else -> Unit
                 }
             }
-            val index = b.build()
+            val index = builder.build()
             if (links.isEmpty()) return index
             // A hard link reads the data of the file it stands for.
             for ((path, target) in links) {
                 val file = index.item(target)?.takeIf { !it.directory } ?: continue
                 put(path, false, file.size, file.modified, file.ordinal, file.locked)
             }
-            return b.build()
+            return builder.build()
         }
 
         /** Takes back what [write] wrote; null when it is not that. */
@@ -283,9 +283,9 @@ class ArchiveIndex private constructor(
             val buffer = ByteArray(BUFFER)
             var size = 0L
             while (true) {
-                val n = walk.read(buffer, 0, buffer.size)
-                if (n < 0) return size
-                size += n
+                val count = walk.read(buffer, 0, buffer.size)
+                if (count < 0) return size
+                size += count
             }
         }
 

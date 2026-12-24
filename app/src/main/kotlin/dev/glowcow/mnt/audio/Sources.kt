@@ -77,14 +77,14 @@ class StoreDataSource(private val files: FileStore, private val known: (String) 
         // No answer is not taken for no file: the player tries again, over a new connection, before it moves on.
         val size = known(path) ?: try {
             runBlocking { files.stat(path) }?.size
-        } catch (e: IOException) {
-            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        } catch (error: IOException) {
+            throw DataSourceException(error, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
         } ?: throw DataSourceException(IOException("Cannot read $path"), PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
         if (dataSpec.position > size) throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
         input = try {
             files.read(path, dataSpec.position)
-        } catch (e: IOException) {
-            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        } catch (error: IOException) {
+            throw DataSourceException(error, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
         }
         left = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else size - dataSpec.position
         opened = true
@@ -95,15 +95,15 @@ class StoreDataSource(private val files: FileStore, private val known: (String) 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (left == 0L) return C.RESULT_END_OF_INPUT
-        val n = try {
+        val count = try {
             input!!.read(buffer, offset, minOf(length.toLong(), left).toInt())
-        } catch (e: IOException) {
-            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        } catch (error: IOException) {
+            throw DataSourceException(error, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
         }
-        if (n < 0) return C.RESULT_END_OF_INPUT
-        left -= n
-        bytesTransferred(n)
-        return n
+        if (count < 0) return C.RESULT_END_OF_INPUT
+        left -= count
+        bytesTransferred(count)
+        return count
     }
 
     override fun getUri(): Uri? = uri

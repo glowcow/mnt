@@ -18,9 +18,9 @@ object Docx {
             writer.blocks(body)
             writer.footnotes()
             return Converted(listOf(Converted.Part("", writer.out.toString(), paper(body))), { name -> pkg.bytes(name) }, pkg::close)
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             pkg.close()
-            throw e
+            throw error
         }
     }
 
@@ -30,9 +30,9 @@ object Docx {
         val size = section.child("pgSz")
         val margin = section.child("pgMar")
         fun points(el: El?, name: String, default: Float) = el?.attr(name)?.toFloatOrNull()?.let { abs(it) / 20f } ?: default
-        val a = points(size, "w", Paper.A4.width)
-        val b = points(size, "h", Paper.A4.height)
-        val (width, height) = if (size?.attr("orient") == "landscape") maxOf(a, b) to minOf(a, b) else a to b
+        val across = points(size, "w", Paper.A4.width)
+        val down = points(size, "h", Paper.A4.height)
+        val (width, height) = if (size?.attr("orient") == "landscape") maxOf(across, down) to minOf(across, down) else across to down
         return Paper(width, height, points(margin, "top", 72f), points(margin, "right", 72f), points(margin, "bottom", 72f), points(margin, "left", 72f))
     }
 
@@ -93,9 +93,9 @@ object Docx {
         // numId → level → its count, marker and indents
         val numbering: Map<String, Map<Int, Level>> = run {
             val xml = pkg.xml(resolve(part, "numbering.xml")) ?: return@run emptyMap()
-            val abstract = xml.children("abstractNum").associate { a ->
-                a.attr("abstractNumId").orEmpty() to a.children("lvl").associate { l ->
-                    (l.attr("ilvl")?.toIntOrNull() ?: 0) to Level(l.child("numFmt")?.attr("val").orEmpty(), l.child("lvlText")?.attr("val").orEmpty(), l.child("pPr"))
+            val abstract = xml.children("abstractNum").associate { numbering ->
+                numbering.attr("abstractNumId").orEmpty() to numbering.children("lvl").associate { level ->
+                    (level.attr("ilvl")?.toIntOrNull() ?: 0) to Level(level.child("numFmt")?.attr("val").orEmpty(), level.child("lvlText")?.attr("val").orEmpty(), level.child("pPr"))
                 }
             }
             xml.children("num").associate { it.attr("numId").orEmpty() to abstract[it.child("abstractNumId")?.attr("val")].orEmpty() }
@@ -119,13 +119,13 @@ object Docx {
 
         /** A paragraph style's own setting and that of its runs, over the document's defaults. */
         fun paragraph(id: String?): Pair<Para, Font> = paragraphs.getOrPut(id ?: "") {
-            var p = basePara
-            var f = baseFont
+            var paragraph = basePara
+            var look = baseFont
             for (style in chain(id ?: normal)) {
-                p = para(p, style.el.child("pPr"))
-                f = font(f, style.el.child("rPr"))
+                paragraph = para(paragraph, style.el.child("pPr"))
+                look = font(look, style.el.child("rPr"))
             }
-            p to f
+            paragraph to look
         }
 
         fun font(base: Font, rPr: El?): Font {
@@ -231,8 +231,8 @@ object Docx {
             return null
         }
 
-        private fun paragraph(p: El) {
-            val pPr = p.child("pPr")
+        private fun paragraph(node: El) {
+            val pPr = node.child("pPr")
             val (styled, font) = ctx.paragraph(pPr?.child("pStyle")?.attr("val"))
             val num = pPr?.child("numPr")
             val inherited = if (num?.child("numId") == null) styleNumbering(pPr) else null
@@ -245,7 +245,7 @@ object Docx {
             if (pPr?.child("pStyle") == null) table?.child("tblPr")?.child("tblStyle")?.attr("val")?.let { id -> ctx.chain(id).forEach { para = ctx.para(para, it.el.child("pPr")) } }
             para = ctx.para(para, pPr)
             val inner = StringBuilder()
-            runs(p, inner, font)
+            runs(node, inner, font)
             val level = heading(pPr)
             val classes = buildList {
                 if (numId != null && level == null) add("li")
@@ -305,7 +305,7 @@ object Docx {
             for (deeper in ilvl + 1 until 9) counts[deeper] = 0
             if (format == "bullet" || format == "none") return if (text.isBlank() || text[0].code in 0xF000..0xF0FF) "•" else esc(text)
             // `%1.%2.` names the counters of the levels it shows.
-            return esc(Regex("%(\\d)").replace(text) { m -> number(counts[(m.groupValues[1].toInt() - 1).coerceIn(0, 8)], levels?.get(m.groupValues[1].toInt() - 1)?.format ?: format) })
+            return esc(Regex("%(\\d)").replace(text) { match -> number(counts[(match.groupValues[1].toInt() - 1).coerceIn(0, 8)], levels?.get(match.groupValues[1].toInt() - 1)?.format ?: format) })
         }
 
         private fun runs(parent: El, out: StringBuilder, font: Font) {
@@ -330,8 +330,8 @@ object Docx {
             }
         }
 
-        private fun run(r: El, out: StringBuilder, paragraph: Font) {
-            val rPr = r.child("rPr")
+        private fun run(node: El, out: StringBuilder, paragraph: Font) {
+            val rPr = node.child("rPr")
             var font = paragraph
             ctx.chain(rPr?.child("rStyle")?.attr("val")).forEach { font = ctx.font(font, it.el.child("rPr")) }
             font = ctx.font(font, rPr)
@@ -346,7 +346,7 @@ object Docx {
                 }
             }
             val text = StringBuilder()
-            for (el in r.elements) {
+            for (el in node.elements) {
                 when (el.local) {
                     "fldChar" -> when (el.attr("fldCharType")) {
                         "begin" -> {
@@ -373,11 +373,11 @@ object Docx {
                     "drawing", "pict", "object" -> if (showing) picture(el, text)
                     "footnoteReference", "endnoteReference" -> {
                         val id = el.attr("id").orEmpty()
-                        val n = ctx.noteNumbers.getOrPut((if (el.local == "footnoteReference") "f" else "e") + id) {
+                        val number = ctx.noteNumbers.getOrPut((if (el.local == "footnoteReference") "f" else "e") + id) {
                             ctx.notes += (if (el.local == "footnoteReference") "f" else "e") + id
                             ctx.notes.size
                         }
-                        text.append("<sup><a href=\"#note").append(n).append("\">").append(n).append("</a></sup>")
+                        text.append("<sup><a href=\"#note").append(number).append("\">").append(number).append("</a></sup>")
                     }
                 }
             }
@@ -411,14 +411,14 @@ object Docx {
                 val cells = (tr.children("tc") + tr.children("sdt").flatMap { it.child("sdtContent")?.children("tc").orEmpty() }).map { tc ->
                     val pr = tc.child("tcPr")
                     val span = pr?.child("gridSpan")?.attr("val")?.toIntOrNull() ?: 1
-                    val v = pr?.child("vMerge")
-                    Cell(tc, column, span, v != null && v.attr("val") != "restart").also { column += span }
+                    val merge = pr?.child("vMerge")
+                    Cell(tc, column, span, merge != null && merge.attr("val") != "restart").also { column += span }
                 }
                 cells
             }
-            grid.forEachIndexed { r, row ->
+            grid.forEachIndexed { rowAt, row ->
                 row.filter { it.merged }.forEach { cell ->
-                    for (above in r - 1 downTo 0) {
+                    for (above in rowAt - 1 downTo 0) {
                         val top = grid[above].firstOrNull { it.column == cell.column } ?: break
                         if (!top.merged) {
                             top.rows++
@@ -509,36 +509,36 @@ object Docx {
     // Stands for a page break in a paragraph's text until the paragraph is written.
     private const val PAGE_BREAK = "\u0001"
 
-    /** [n] written as a list of [format] counts it: decimal, letters or Roman numerals. */
-    fun number(n: Int, format: String): String = when (format) {
-        "lowerLetter" -> letters(n).lowercase()
-        "upperLetter" -> letters(n)
-        "lowerRoman" -> roman(n).lowercase()
-        "upperRoman" -> roman(n)
-        "decimalZero" -> n.toString().padStart(2, '0')
-        else -> n.toString()
+    /** [value] written as a list of [format] counts it: decimal, letters or Roman numerals. */
+    fun number(value: Int, format: String): String = when (format) {
+        "lowerLetter" -> letters(value).lowercase()
+        "upperLetter" -> letters(value)
+        "lowerRoman" -> roman(value).lowercase()
+        "upperRoman" -> roman(value)
+        "decimalZero" -> value.toString().padStart(2, '0')
+        else -> value.toString()
     }
 
-    private fun letters(n: Int): String {
-        var k = n
-        val s = StringBuilder()
-        while (k > 0) {
-            k--
-            s.insert(0, 'A' + k % 26)
-            k /= 26
+    private fun letters(number: Int): String {
+        var rest = number
+        val text = StringBuilder()
+        while (rest > 0) {
+            rest--
+            text.insert(0, 'A' + rest % 26)
+            rest /= 26
         }
-        return s.toString()
+        return text.toString()
     }
 
-    private fun roman(n: Int): String {
-        if (n <= 0 || n >= 4000) return n.toString()
+    private fun roman(number: Int): String {
+        if (number <= 0 || number >= 4000) return number.toString()
         val values = intArrayOf(1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1)
         val marks = arrayOf("M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I")
-        var k = n
+        var rest = number
         return buildString {
-            for (i in values.indices) while (k >= values[i]) {
+            for (i in values.indices) while (rest >= values[i]) {
                 append(marks[i])
-                k -= values[i]
+                rest -= values[i]
             }
         }
     }

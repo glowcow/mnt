@@ -18,14 +18,14 @@ import java.io.OutputStream
  * An export of an NFS 3 server. The app cannot call from a port under 1024, so the export has to
  * allow others (`insecure`); the server takes the user and the group at their word.
  */
-class NfsStore(private val c: Connection) : RemoteStore() {
+class NfsStore(private val connection: Connection) : RemoteStore() {
     private var nfs: Nfs3? = null
 
     @Synchronized
     private fun nfs(): Nfs3 = nfs ?: run {
-        val ids = c.user.split(':', ' ', ',').mapNotNull { it.trim().toIntOrNull() }
+        val ids = connection.user.split(':', ' ', ',').mapNotNull { it.trim().toIntOrNull() }
         val who = CredentialUnix(ids.getOrElse(0) { DEFAULT_ID }, ids.getOrElse(1) { ids.getOrElse(0) { DEFAULT_ID } }, null)
-        Nfs3(c.host.trim(), "/" + c.share.trim('/'), who, RETRIES).also { nfs = it }
+        Nfs3(connection.host.trim(), "/" + connection.share.trim('/'), who, RETRIES).also { nfs = it }
     }
 
     @Synchronized

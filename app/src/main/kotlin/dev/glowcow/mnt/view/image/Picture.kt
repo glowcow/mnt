@@ -53,10 +53,10 @@ fun seeThrough(bitmap: Bitmap): Boolean {
     val pixels = IntArray(w * rows)
     var y = 0
     while (y < bitmap.height) {
-        val n = minOf(rows, bitmap.height - y)
-        bitmap.getPixels(pixels, 0, w, 0, y, w, n)
-        for (i in 0 until w * n) if (pixels[i] ushr 24 != 0xFF) return true
-        y += n
+        val count = minOf(rows, bitmap.height - y)
+        bitmap.getPixels(pixels, 0, w, 0, y, w, count)
+        for (i in 0 until w * count) if (pixels[i] ushr 24 != 0xFF) return true
+        y += count
     }
     bitmap.setHasAlpha(false)
     return false
@@ -120,7 +120,7 @@ class Orientation private constructor(val exif: Int) {
 
     /** Maps the stored pixels of a picture [w]×[h] onto the upright one. */
     fun matrix(w: Float, h: Float): Matrix = Matrix().apply {
-        val v = when (exif) {
+        val values = when (exif) {
             2 -> floatArrayOf(-1f, 0f, w, 0f, 1f, 0f)
             3 -> floatArrayOf(-1f, 0f, w, 0f, -1f, h)
             4 -> floatArrayOf(1f, 0f, 0f, 0f, -1f, h)
@@ -130,16 +130,16 @@ class Orientation private constructor(val exif: Int) {
             8 -> floatArrayOf(0f, 1f, 0f, -1f, 0f, w)
             else -> floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f)
         }
-        setValues(floatArrayOf(v[0], v[1], v[2], v[3], v[4], v[5], 0f, 0f, 1f))
+        setValues(floatArrayOf(values[0], values[1], values[2], values[3], values[4], values[5], 0f, 0f, 1f))
     }
 
     /** The stored pixels under [upright], a part of the upright picture of a stored [w]×[h]. */
     fun stored(upright: RectF, w: Int, h: Int): Rect {
         val back = Matrix()
         matrix(w.toFloat(), h.toFloat()).invert(back)
-        val r = RectF(upright)
-        back.mapRect(r)
-        return Rect(r.left.toInt().coerceIn(0, w), r.top.toInt().coerceIn(0, h), kotlin.math.ceil(r.right).toInt().coerceIn(0, w), kotlin.math.ceil(r.bottom).toInt().coerceIn(0, h))
+        val rect = RectF(upright)
+        back.mapRect(rect)
+        return Rect(rect.left.toInt().coerceIn(0, w), rect.top.toInt().coerceIn(0, h), kotlin.math.ceil(rect.right).toInt().coerceIn(0, w), kotlin.math.ceil(rect.bottom).toInt().coerceIn(0, h))
     }
 
     companion object {
@@ -151,7 +151,7 @@ class Orientation private constructor(val exif: Int) {
 
 /** The largest power of two that [ratio] holds, at least 1: the step a decoder can shrink by. */
 fun sampleFor(ratio: Float): Int {
-    var s = 1
-    while (s * 2 <= ratio) s *= 2
-    return s
+    var sample = 1
+    while (sample * 2 <= ratio) sample *= 2
+    return sample
 }

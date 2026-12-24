@@ -37,8 +37,8 @@ fun CodePreview(scheme: CodeScheme, colours: MntColors) {
             at += line.length + 1
             buildAnnotatedString {
                 append(line)
-                spans.filter { it.end > start && it.start < start + line.length }.forEach { s ->
-                    scheme.tones[s.tone]?.let { addStyle(SpanStyle(color = Color(it)), maxOf(0, s.start - start), minOf(line.length, s.end - start)) }
+                spans.filter { it.end > start && it.start < start + line.length }.forEach { span ->
+                    scheme.tones[span.tone]?.let { addStyle(SpanStyle(color = Color(it)), maxOf(0, span.start - start), minOf(line.length, span.end - start)) }
                 }
             }
         }

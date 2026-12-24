@@ -104,12 +104,12 @@ class MtpStore(private val device: MtpDevice, private val spool: File) : RemoteS
 
             override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xFF }
 
-            override fun read(b: ByteArray, off: Int, len: Int): Int {
+            override fun read(buffer: ByteArray, off: Int, len: Int): Int {
                 if (at >= size) return -1
                 val want = minOf(len.toLong(), PIECE.toLong(), size - at)
                 val got = device.getPartialObject64(handle, at, want, piece).toInt()
                 if (got <= 0) throw IOException("The device does not answer")
-                System.arraycopy(piece, 0, b, off, got)
+                System.arraycopy(piece, 0, buffer, off, got)
                 at += got
                 return got
             }

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import androidx.core.graphics.createBitmap
 import androidx.exifinterface.media.ExifInterface
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -48,7 +49,7 @@ internal object HeifGain {
         if (config.bytes.size > 8 + 16 && config.bytes[8 + 16].toInt() and 3 == 0) {
             return if (count == 1) listOf(HevcLuma.decode(heif, raf, map, tiles)) else null
         }
-        val bytes = MiniHeif.build(map, tiles, { heif.props(it).filter { p -> p.type in KEPT } }, { heif.data(raf, it) })
+        val bytes = MiniHeif.build(map, tiles, { heif.props(it).filter { prop -> prop.type in KEPT } }, { heif.data(raf, it) })
         val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.setTargetSampleSize(sampleFor(maxOf(info.size.width, info.size.height).toFloat() / maxSide))
@@ -70,10 +71,10 @@ internal object HeifGain {
         val note = ExifInterface(file).getAttributeBytes(ExifInterface.TAG_MAKER_NOTE) ?: return null
         if (note.size < 16 || String(note, 0, 9, Charsets.US_ASCII) != "Apple iOS") return null
         val big = note[12] == 'M'.code.toByte()
-        fun int(at: Int, n: Int): Long {
-            var v = 0L
-            for (i in 0 until n) v = v or ((note[at + i].toLong() and 0xFF) shl (8 * if (big) n - 1 - i else i))
-            return v
+        fun int(at: Int, size: Int): Long {
+            var value = 0L
+            for (i in 0 until size) value = value or ((note[at + i].toLong() and 0xFF) shl (8 * if (big) size - 1 - i else i))
+            return value
         }
         val values = HashMap<Int, Float>()
         val count = int(14, 2).toInt()
@@ -85,9 +86,9 @@ internal object HeifGain {
             if ((tag != 33 && tag != 48) || (type != 5 && type != 10)) continue
             val offset = int(at + 8, 4).toInt()
             if (offset < 0 || offset + 8 > note.size) continue
-            val n = int(offset, 4).let { if (type == 10) it.toInt().toLong() else it }
-            val d = int(offset + 4, 4).let { if (type == 10) it.toInt().toLong() else it }
-            if (d != 0L) values[tag] = n.toFloat() / d
+            val numerator = int(offset, 4).let { if (type == 10) it.toInt().toLong() else it }
+            val denominator = int(offset + 4, 4).let { if (type == 10) it.toInt().toLong() else it }
+            if (denominator != 0L) values[tag] = numerator.toFloat() / denominator
         }
         val m33 = values[33] ?: return null
         val m48 = values[48] ?: 0f
@@ -113,8 +114,8 @@ internal object HeifGain {
         /** The app's gain of [maps]; null for a map that takes an HDR base down, which the app does not draw. */
         fun gain(maps: List<Bitmap>): Gain? {
             if (alternateHeadroom <= baseHeadroom) return null
-            fun three(v: FloatArray, f: (Float) -> Float) = FloatArray(3) { f(v[if (channels == 3) it else 0]) }
-            val exp2 = { v: Float -> 2f.pow(v) }
+            fun three(values: FloatArray, change: (Float) -> Float) = FloatArray(3) { change(values[if (channels == 3) it else 0]) }
+            val exp2 = { power: Float -> 2f.pow(power) }
             return Gain(
                 maps, three(min, exp2), three(max, exp2), three(gamma) { it }, three(baseOffset) { it }, three(alternateOffset) { it },
                 minHdr = 2f.pow(baseHeadroom), fullHdr = 2f.pow(alternateHeadroom),
@@ -122,23 +123,23 @@ internal object HeifGain {
         }
 
         companion object {
-            fun parse(b: ByteArray): Metadata? {
-                val r = Reader(b)
-                if (r.u8() != 0 || r.u16() != 0) return null
-                r.u16()
-                val flags = r.u8()
+            fun parse(bytes: ByteArray): Metadata? {
+                val reader = Reader(bytes)
+                if (reader.u8() != 0 || reader.u16() != 0) return null
+                reader.u16()
+                val flags = reader.u8()
                 val channels = if (flags and 0x80 != 0) 3 else 1
                 val common = flags and 0x08 != 0
-                val den = if (common) r.u32() else 0L
+                val den = if (common) reader.u32() else 0L
                 fun unsigned(): Float {
-                    val n = r.u32()
-                    val d = if (common) den else r.u32()
-                    return if (d == 0L) 0f else (n.toDouble() / d).toFloat()
+                    val numerator = reader.u32()
+                    val denominator = if (common) den else reader.u32()
+                    return if (denominator == 0L) 0f else (numerator.toDouble() / denominator).toFloat()
                 }
                 fun signed(): Float {
-                    val n = r.u32().toInt()
-                    val d = if (common) den else r.u32()
-                    return if (d == 0L) 0f else (n.toDouble() / d).toFloat()
+                    val numerator = reader.u32().toInt()
+                    val denominator = if (common) den else reader.u32()
+                    return if (denominator == 0L) 0f else (numerator.toDouble() / denominator).toFloat()
                 }
                 val base = unsigned()
                 val alternate = unsigned()
@@ -147,12 +148,12 @@ internal object HeifGain {
                 val gamma = FloatArray(channels)
                 val baseOffset = FloatArray(channels)
                 val alternateOffset = FloatArray(channels)
-                for (c in 0 until channels) {
-                    min[c] = signed()
-                    max[c] = signed()
-                    gamma[c] = unsigned()
-                    baseOffset[c] = signed()
-                    alternateOffset[c] = signed()
+                for (channel in 0 until channels) {
+                    min[channel] = signed()
+                    max[channel] = signed()
+                    gamma[channel] = unsigned()
+                    baseOffset[channel] = signed()
+                    alternateOffset[channel] = signed()
                 }
                 if (gamma.any { it <= 0f }) return null
                 return Metadata(channels, base, alternate, min, max, gamma, baseOffset, alternateOffset)
@@ -160,10 +161,10 @@ internal object HeifGain {
         }
     }
 
-    private class Reader(private val b: ByteArray) {
+    private class Reader(private val bytes: ByteArray) {
         var at = 0
 
-        fun u8(): Int = b[at++].toInt() and 0xFF
+        fun u8(): Int = bytes[at++].toInt() and 0xFF
 
         fun u16(): Int = (u8() shl 8) or u8()
 
@@ -217,29 +218,30 @@ internal class Heif private constructor(private val meta: ByteArray, private val
     }
 
     private fun parse() {
-        for ((type, from, to) in boxes(4, meta.size)) when (type) {
-            "pitm" -> primary = if (meta[from].toInt() == 0) u(from + 4, 2).toInt() else u(from + 4, 4).toInt()
+        // The boxes stand in any order, and the others fill in the items that iinf names.
+        for ((type, from, to) in boxes(4, meta.size).sortedBy { it.first != "iinf" }) when (type) {
+            "pitm" -> primary = if (meta[from].toInt() == 0) unsigned(from + 4, 2).toInt() else unsigned(from + 4, 4).toInt()
             "iinf" -> {
-                val v = meta[from].toInt()
-                for ((t, b, _) in boxes(from + 4 + if (v == 0) 2 else 4, to)) if (t == "infe") {
-                    val iv = meta[b].toInt()
+                val version = meta[from].toInt()
+                for ((name, body, _) in boxes(from + 4 + if (version == 0) 2 else 4, to)) if (name == "infe") {
+                    val iv = meta[body].toInt()
                     if (iv < 2) continue
                     val idSize = if (iv == 2) 2 else 4
-                    val id = u(b + 4, idSize).toInt()
-                    items[id] = Item(id, String(meta, b + 4 + idSize + 2, 4, Charsets.US_ASCII))
+                    val id = unsigned(body + 4, idSize).toInt()
+                    items[id] = Item(id, String(meta, body + 4 + idSize + 2, 4, Charsets.US_ASCII))
                 }
             }
             "iref" -> {
                 val idSize = if (meta[from].toInt() == 0) 2 else 4
-                for ((t, b, _) in boxes(from + 4, to)) {
-                    val src = u(b, idSize).toInt()
-                    val n = u(b + idSize, 2).toInt()
-                    refs.getOrPut(t) { HashMap() }[src] = (0 until n).map { u(b + idSize + 2 + it * idSize, idSize).toInt() }
+                for ((name, body, _) in boxes(from + 4, to)) {
+                    val src = unsigned(body, idSize).toInt()
+                    val count = unsigned(body + idSize, 2).toInt()
+                    refs.getOrPut(name) { HashMap() }[src] = (0 until count).map { unsigned(body + idSize + 2 + it * idSize, idSize).toInt() }
                 }
             }
-            "iprp" -> for ((t, b, e) in boxes(from, to)) when (t) {
-                "ipco" -> for ((pt, pb, pe) in boxes(b, e)) props += Prop(pt, meta.copyOfRange(pb - 8, pe))
-                "ipma" -> ipma(b)
+            "iprp" -> for ((name, body, end) in boxes(from, to)) when (name) {
+                "ipco" -> for ((pt, pb, pe) in boxes(body, end)) props += Prop(pt, meta.copyOfRange(pb - 8, pe))
+                "ipma" -> ipma(body)
             }
             "iloc" -> iloc(from)
             "idat" -> idat = meta.copyOfRange(from, to)
@@ -247,22 +249,22 @@ internal class Heif private constructor(private val meta: ByteArray, private val
     }
 
     private fun ipma(at: Int) {
-        val v = meta[at].toInt()
+        val version = meta[at].toInt()
         val wide = meta[at + 3].toInt() and 1 != 0
-        var p = at + 4
-        val n = u(p, 4).toInt()
-        p += 4
-        repeat(n) {
-            val id = u(p, if (v < 1) 2 else 4).toInt()
-            p += if (v < 1) 2 else 4
-            val k = meta[p++].toInt() and 0xFF
-            val list = ArrayList<Int>(k)
-            repeat(k) {
+        var pos = at + 4
+        val count = unsigned(pos, 4).toInt()
+        pos += 4
+        repeat(count) {
+            val id = unsigned(pos, if (version < 1) 2 else 4).toInt()
+            pos += if (version < 1) 2 else 4
+            val associations = meta[pos++].toInt() and 0xFF
+            val list = ArrayList<Int>(associations)
+            repeat(associations) {
                 if (wide) {
-                    list += u(p, 2).toInt() and 0x7FFF
-                    p += 2
+                    list += unsigned(pos, 2).toInt() and 0x7FFF
+                    pos += 2
                 } else {
-                    list += meta[p++].toInt() and 0x7F
+                    list += meta[pos++].toInt() and 0x7F
                 }
             }
             items[id]?.props = list
@@ -270,35 +272,35 @@ internal class Heif private constructor(private val meta: ByteArray, private val
     }
 
     private fun iloc(at: Int) {
-        val v = meta[at].toInt()
-        var p = at + 4
-        val offsetSize = (meta[p].toInt() shr 4) and 15
-        val lengthSize = meta[p].toInt() and 15
-        val baseSize = (meta[p + 1].toInt() shr 4) and 15
-        val indexSize = if (v == 1 || v == 2) meta[p + 1].toInt() and 15 else 0
-        p += 2
-        val idSize = if (v < 2) 2 else 4
-        val n = u(p, idSize).toInt()
-        p += idSize
-        repeat(n) {
-            val id = u(p, idSize).toInt()
-            p += idSize
+        val version = meta[at].toInt()
+        var pos = at + 4
+        val offsetSize = (meta[pos].toInt() shr 4) and 15
+        val lengthSize = meta[pos].toInt() and 15
+        val baseSize = (meta[pos + 1].toInt() shr 4) and 15
+        val indexSize = if (version == 1 || version == 2) meta[pos + 1].toInt() and 15 else 0
+        pos += 2
+        val idSize = if (version < 2) 2 else 4
+        val entries = unsigned(pos, idSize).toInt()
+        pos += idSize
+        repeat(entries) {
+            val id = unsigned(pos, idSize).toInt()
+            pos += idSize
             var method = 0
-            if (v == 1 || v == 2) {
-                method = u(p, 2).toInt() and 15
-                p += 2
+            if (version == 1 || version == 2) {
+                method = unsigned(pos, 2).toInt() and 15
+                pos += 2
             }
-            p += 2
-            val base = u(p, baseSize)
-            p += baseSize
-            val count = u(p, 2).toInt()
-            p += 2
+            pos += 2
+            val base = unsigned(pos, baseSize)
+            pos += baseSize
+            val count = unsigned(pos, 2).toInt()
+            pos += 2
             val extents = (0 until count).map {
-                p += indexSize
-                val offset = u(p, offsetSize)
-                p += offsetSize
-                val length = u(p, lengthSize)
-                p += lengthSize
+                pos += indexSize
+                val offset = unsigned(pos, offsetSize)
+                pos += offsetSize
+                val length = unsigned(pos, lengthSize)
+                pos += lengthSize
                 longArrayOf(base + offset, length)
             }
             items[id]?.let {
@@ -308,33 +310,53 @@ internal class Heif private constructor(private val meta: ByteArray, private val
         }
     }
 
-    private fun u(at: Int, n: Int): Long {
-        var v = 0L
-        for (i in 0 until n) v = (v shl 8) or (meta[at + i].toLong() and 0xFF)
-        return v
+    private fun unsigned(at: Int, size: Int): Long {
+        var value = 0L
+        for (i in 0 until size) value = (value shl 8) or (meta[at + i].toLong() and 0xFF)
+        return value
     }
 
     // The boxes between [from] and [to]: their type, where their body starts and where they end.
     private fun boxes(from: Int, to: Int): List<Triple<String, Int, Int>> {
         val out = ArrayList<Triple<String, Int, Int>>()
-        var p = from
-        while (p + 8 <= to) {
-            var size = u(p, 4)
-            var body = p + 8
+        var pos = from
+        while (pos + 8 <= to) {
+            var size = unsigned(pos, 4)
+            var body = pos + 8
             if (size == 1L) {
-                size = u(p + 8, 8)
-                body = p + 16
+                size = unsigned(pos + 8, 8)
+                body = pos + 16
             } else if (size == 0L) {
-                size = (to - p).toLong()
+                size = (to - pos).toLong()
             }
-            if (size < 8 || p + size > to) break
-            out += Triple(String(meta, p + 4, 4, Charsets.US_ASCII), body, (p + size).toInt())
-            p += size.toInt()
+            if (size < 8 || pos + size > to) break
+            out += Triple(String(meta, pos + 4, 4, Charsets.US_ASCII), body, (pos + size).toInt())
+            pos += size.toInt()
         }
         return out
     }
 
     companion object {
+        /**
+         * The EXIF of a HEIF file from its own item; null when it is not one or has none. AndroidX's reader takes a file as
+         * HEIF by its brands, and knows only those of 8 bits.
+         */
+        fun exif(file: File): ExifInterface? = RandomAccessFile(file, "r").use { raf ->
+            val head = ByteArray(8)
+            if (raf.length() < head.size) return null
+            raf.readFully(head)
+            if (String(head, 4, 4, Charsets.US_ASCII) != "ftyp") return null
+            val heif = read(raf) ?: return null
+            val found = heif.items.values.filter { it.type == "Exif" }
+            val item = found.firstOrNull { heif.primary in heif.refs("cdsc", it.id) } ?: found.firstOrNull() ?: return null
+            val data = heif.data(raf, item)
+            // Four bytes say how far past them the TIFF header lies.
+            val start = 4 + (ByteBuffer.wrap(data).int.toLong() and 0xFFFFFFFFL)
+            if (start >= data.size) return null
+            val body = "Exif\u0000\u0000".toByteArray() + data.copyOfRange(start.toInt(), data.size)
+            ExifInterface(ByteArrayInputStream(body), ExifInterface.STREAM_TYPE_EXIF_DATA_ONLY)
+        }
+
         /** The meta box of a HEIF file read and parsed; null when there is none near the start. */
         fun read(raf: RandomAccessFile): Heif? {
             var at = 0L
@@ -373,7 +395,7 @@ internal object MiniHeif {
         val all = listOf(primary) + tiles
         val payloads = all.map(data)
         val kept = ArrayList<Heif.Prop>()
-        val assoc = all.map { item -> props(item).map { p -> (kept.indexOf(p).takeIf { it >= 0 } ?: kept.size.also { kept += p }) + 1 } }
+        val assoc = all.map { item -> props(item).map { prop -> (kept.indexOf(prop).takeIf { it >= 0 } ?: kept.size.also { kept += prop }) + 1 } }
         require(kept.size < 128)
         val ftyp = box("ftyp") { write("heic".toByteArray()); writeInt(0); write("mif1heic".toByteArray()) }
         fun meta(dataAt: Long): ByteArray = full("meta", 0) {
@@ -463,9 +485,9 @@ internal object HevcLuma {
         val lengthSize = (config[8 + 21].toInt() and 3) + 1
         val params = parameterSets(config)
         val out = ByteArray(outW * outH)
-        parts.forEachIndexed { t, part ->
-            val x0 = t % columns * tileW
-            val y0 = t / columns * tileH
+        parts.forEachIndexed { tile, part ->
+            val x0 = tile % columns * tileW
+            val y0 = tile / columns * tileH
             if (x0 >= outW || y0 >= outH) return@forEachIndexed
             val luma = NativePictures.hevcLuma(params + annexB(heif.data(raf, part), lengthSize), tileW, tileH) ?: throw java.io.IOException("A tile of the gain map cannot be decoded")
             val width = minOf(tileW, outW - x0)
@@ -477,18 +499,18 @@ internal object HevcLuma {
     // The VPS, SPS and PPS of a hvcC box, each after a start code.
     private fun parameterSets(box: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
-        var p = 8 + 22
-        val arrays = box[p++].toInt() and 0xFF
+        var pos = 8 + 22
+        val arrays = box[pos++].toInt() and 0xFF
         repeat(arrays) {
-            p++
-            val n = ((box[p].toInt() and 0xFF) shl 8) or (box[p + 1].toInt() and 0xFF)
-            p += 2
-            repeat(n) {
-                val len = ((box[p].toInt() and 0xFF) shl 8) or (box[p + 1].toInt() and 0xFF)
-                p += 2
+            pos++
+            val length = ((box[pos].toInt() and 0xFF) shl 8) or (box[pos + 1].toInt() and 0xFF)
+            pos += 2
+            repeat(length) {
+                val len = ((box[pos].toInt() and 0xFF) shl 8) or (box[pos + 1].toInt() and 0xFF)
+                pos += 2
                 out.write(START)
-                out.write(box, p, len)
-                p += len
+                out.write(box, pos, len)
+                pos += len
             }
         }
         return out.toByteArray()
@@ -497,14 +519,14 @@ internal object HevcLuma {
     // NAL units each led by its length, as HEIF keeps them, led by start codes instead.
     private fun annexB(data: ByteArray, lengthSize: Int): ByteArray {
         val out = ByteArrayOutputStream(data.size + 16)
-        var p = 0
-        while (p + lengthSize <= data.size) {
+        var pos = 0
+        while (pos + lengthSize <= data.size) {
             var len = 0
-            repeat(lengthSize) { len = (len shl 8) or (data[p++].toInt() and 0xFF) }
-            if (len <= 0 || p + len > data.size) break
+            repeat(lengthSize) { len = (len shl 8) or (data[pos++].toInt() and 0xFF) }
+            if (len <= 0 || pos + len > data.size) break
             out.write(START)
-            out.write(data, p, len)
-            p += len
+            out.write(data, pos, len)
+            pos += len
         }
         return out.toByteArray()
     }

@@ -18,17 +18,17 @@ import java.util.TimeZone
  * An FTP server, plain or with TLS asked for after connecting, from the folder named or the one it puts the user in. One connection does one thing at a
  * time and a file being read or written holds it, so a few are kept and more are opened when needed.
  */
-class FtpStore(private val c: Connection, onPin: (String) -> Unit = {}) : RemoteStore() {
+class FtpStore(private val connection: Connection, onPin: (String) -> Unit = {}) : RemoteStore() {
     private val idle = ArrayDeque<FTPClient>()
 
     // commons-net alone checks only a certificate's dates; this one is held to the certificate trusted before.
-    private val trust = PinningTrust(c.host.trim(), c.pin, onPin)
+    private val trust = PinningTrust(connection.host.trim(), connection.pin, onPin)
 
     override val changed: String? get() = trust.refused
 
     // The folder everything is counted from: the one named, or the one the server puts the user in.
     @Volatile
-    private var base: String? = c.share.trim('/').takeIf { it.isNotEmpty() }?.let { "/$it" }
+    private var base: String? = connection.share.trim('/').takeIf { it.isNotEmpty() }?.let { "/$it" }
 
     // How far the times of the old listing are from the real ones, in milliseconds; null until a file has told.
     @Volatile
@@ -36,14 +36,14 @@ class FtpStore(private val c: Connection, onPin: (String) -> Unit = {}) : Remote
 
     private fun connect(): FTPClient {
         trust.refused = null
-        val ftp = if (c.secure) FTPSClient(false).apply { trustManager = trust } else FTPClient()
+        val ftp = if (connection.secure) FTPSClient(false).apply { trustManager = trust } else FTPClient()
         ftp.connectTimeout = TIMEOUT_MS
         ftp.defaultTimeout = TIMEOUT_MS
         ftp.autodetectUTF8 = true
         try {
-            ftp.connect(c.host.trim(), c.port.takeIf { it > 0 } ?: c.protocol.port)
+            ftp.connect(connection.host.trim(), connection.port.takeIf { it > 0 } ?: connection.protocol.port)
             ftp.soTimeout = TIMEOUT_MS
-            if (!ftp.login(c.user.ifBlank { "anonymous" }, c.password)) fail(ftp)
+            if (!ftp.login(connection.user.ifBlank { "anonymous" }, connection.password)) fail(ftp)
             if (ftp is FTPSClient) {
                 ftp.execPBSZ(0)
                 ftp.execPROT("P")
@@ -52,9 +52,9 @@ class FtpStore(private val c: Connection, onPin: (String) -> Unit = {}) : Remote
             ftp.setFileType(FTP.BINARY_FILE_TYPE)
             ftp.setDataTimeout(java.time.Duration.ofMillis(TIMEOUT_MS.toLong()))
             if (base == null) base = ftp.printWorkingDirectory()?.trimEnd('/').orEmpty()
-        } catch (e: IOException) {
+        } catch (error: IOException) {
             drop(ftp)
-            throw e
+            throw error
         }
         return ftp
     }
@@ -81,9 +81,9 @@ class FtpStore(private val c: Connection, onPin: (String) -> Unit = {}) : Remote
         val ftp = take()
         try {
             return work(ftp).also { give(ftp) }
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             drop(ftp)
-            throw e
+            throw error
         }
     }
 
@@ -119,7 +119,7 @@ class FtpStore(private val c: Connection, onPin: (String) -> Unit = {}) : Remote
         // Only a recent file is listed with its hour; an old one has but a date.
         val recent = System.currentTimeMillis() - RECENT_MS
         val probe = found.filter { it != null && it.isFile && (it.timestamp?.timeInMillis ?: 0) > recent }.maxByOrNull { it!!.timestamp.timeInMillis } ?: return 0
-        val real = ftp.mdtmFile(inner(child(folder, name(probe!!.name))))?.timestamp?.timeInMillis
+        val real = ftp.mdtmFile(inner(child(folder, name(probe.name))))?.timestamp?.timeInMillis
         // A server that tells no real time leaves the listing as it is, for good.
         if (real == null) {
             if (unknown(ftp)) shift = 0
@@ -147,9 +147,9 @@ class FtpStore(private val c: Connection, onPin: (String) -> Unit = {}) : Remote
         val data = try {
             ftp.restartOffset = offset
             ftp.retrieveFileStream(inner(path)) ?: fail(ftp)
-        } catch (e: IOException) {
+        } catch (error: IOException) {
             drop(ftp)
-            throw e
+            throw error
         }
         return object : InputStream() {
             private var ended = false
@@ -157,7 +157,7 @@ class FtpStore(private val c: Connection, onPin: (String) -> Unit = {}) : Remote
 
             override fun read(): Int = data.read().also { if (it < 0) ended = true }
 
-            override fun read(b: ByteArray, off: Int, len: Int): Int = data.read(b, off, len).also { if (it < 0) ended = true }
+            override fun read(buffer: ByteArray, off: Int, len: Int): Int = data.read(buffer, off, len).also { if (it < 0) ended = true }
 
             override fun close() {
                 if (closed) return
@@ -173,16 +173,16 @@ class FtpStore(private val c: Connection, onPin: (String) -> Unit = {}) : Remote
         val ftp = take()
         val data = try {
             ftp.storeFileStream(inner(path)) ?: fail(ftp)
-        } catch (e: IOException) {
+        } catch (error: IOException) {
             drop(ftp)
-            throw e
+            throw error
         }
         return object : OutputStream() {
             private var closed = false
 
-            override fun write(b: Int) = data.write(b)
+            override fun write(byte: Int) = data.write(byte)
 
-            override fun write(b: ByteArray, off: Int, len: Int) = data.write(b, off, len)
+            override fun write(buffer: ByteArray, off: Int, len: Int) = data.write(buffer, off, len)
 
             override fun close() {
                 if (closed) return
@@ -191,9 +191,9 @@ class FtpStore(private val c: Connection, onPin: (String) -> Unit = {}) : Remote
                     data.close()
                     if (!ftp.completePendingCommand()) fail(ftp)
                     give(ftp)
-                } catch (e: IOException) {
+                } catch (error: IOException) {
                     drop(ftp)
-                    throw e
+                    throw error
                 }
             }
         }

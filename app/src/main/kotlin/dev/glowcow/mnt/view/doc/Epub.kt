@@ -32,9 +32,9 @@ class Epub(file: File) : WebDoc() {
             val nav = manifest.values.firstOrNull { it.attr("properties").orEmpty().split(' ').contains("nav") }?.attr("href")?.let { resolve(opf, FolderDoc.decode(it)) }
             val ncx = root.find("spine")?.attr("toc")?.let { manifest[it]?.attr("href") }?.let { resolve(opf, FolderDoc.decode(it)) }
             contents = nav?.let { navigation(it) }?.takeIf { it.isNotEmpty() } ?: ncx?.let { ncx(it) }.orEmpty()
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             pkg.close()
-            throw e
+            throw error
         }
     }
 
@@ -45,9 +45,9 @@ class Epub(file: File) : WebDoc() {
         val out = ArrayList<Triple<String, String, Int>>()
         fun list(ol: El, depth: Int) {
             for (li in ol.children("li")) {
-                val a = li.child("a") ?: li.child("span")
-                val href = a?.attr("href")
-                if (a != null) out += Triple(a.text().trim().replace(Regex("\\s+"), " "), href?.let { resolve(path, FolderDoc.decode(it)) }.orEmpty(), depth)
+                val label = li.child("a") ?: li.child("span")
+                val href = label?.attr("href")
+                if (label != null) out += Triple(label.text().trim().replace(Regex("\\s+"), " "), href?.let { resolve(path, FolderDoc.decode(it)) }.orEmpty(), depth)
                 li.child("ol")?.let { list(it, depth + 1) }
             }
         }
@@ -93,8 +93,8 @@ class Epub(file: File) : WebDoc() {
 
     // `#c<n>` or `#c<n>-<id>` for a place in chapter [path]; the first chapter's when [path] is none.
     private fun anchor(path: String, id: String): String {
-        val n = spine.indexOf(path).takeIf { it >= 0 } ?: 0
-        return if (id.isEmpty()) "#c$n" else "#c$n-$id"
+        val number = spine.indexOf(path).takeIf { it >= 0 } ?: 0
+        return if (id.isEmpty()) "#c$number" else "#c$number-$id"
     }
 
     // The chapters one after another, each from a sheet of its own, under the book's own styles; its colours, its
@@ -106,12 +106,12 @@ class Epub(file: File) : WebDoc() {
         spine.forEachIndexed { i, path ->
             val text = pkg.bytes(path)?.toString(Charsets.UTF_8) ?: return@forEachIndexed
             val head = text.indexOf("</head>", ignoreCase = true).let { if (it < 0) "" else text.substring(0, it) }
-            LINK.each(head) { m ->
-                val tag = m.group()
+            LINK.each(head) { match ->
+                val tag = match.group()
                 if (!tag.contains("stylesheet", ignoreCase = true)) return@each
-                HREF.find(tag)?.let { h -> links += "/e/" + encode(resolve(path, FolderDoc.decode(h.groupValues[2].ifEmpty { h.groupValues[3] }))) }
+                HREF.find(tag)?.let { link -> links += "/e/" + encode(resolve(path, FolderDoc.decode(link.groupValues[2].ifEmpty { link.groupValues[3] }))) }
             }
-            STYLE.each(head) { m -> styles.append(m.group(1)).append('\n') }
+            STYLE.each(head) { match -> styles.append(match.group(1)).append('\n') }
             val open = BODY.find(text)
             val from = open?.range?.last?.plus(1) ?: head.length
             val to = text.lastIndexOf("</body>", ignoreCase = true).takeIf { it >= from } ?: text.length
@@ -129,14 +129,14 @@ class Epub(file: File) : WebDoc() {
     // A chapter's markup, read as HTML: an element closed in itself is closed after it, ids and links between chapters
     // become places in the one page, and what it shows is fetched from the book.
     private fun rewrite(html: String, path: String, chapter: Int): String {
-        val closed = replace(SELF_CLOSED, html) { m ->
-            val name = m.group(1)
-            val rest = m.group(2).orEmpty()
+        val closed = replace(SELF_CLOSED, html) { match ->
+            val name = match.group(1)!!
+            val rest = match.group(2).orEmpty()
             if (name.lowercase() in VOID) "<$name$rest>" else "<$name$rest></$name>"
         }
-        return replace(ATTR, closed) { m ->
-            val value = m.group(5) ?: m.group(6) ?: ""
-            val out = when (m.group(2).lowercase()) {
+        return replace(ATTR, closed) { match ->
+            val value = match.group(5) ?: match.group(6) ?: ""
+            val out = when (match.group(2)!!.lowercase()) {
                 "id" -> "c$chapter-$value"
                 "href" -> when {
                     value.startsWith("#") -> "#c$chapter-" + value.substring(1)
@@ -148,7 +148,7 @@ class Epub(file: File) : WebDoc() {
                 }
                 else -> if (SCHEME.containsMatchIn(value)) value else "/e/" + encode(resolve(path, FolderDoc.decode(value)))
             }
-            m.group(1) + m.group(2) + m.group(3) + "\"" + out.replace("\"", "&quot;") + "\""
+            match.group(1)!! + match.group(2) + match.group(3) + "\"" + out.replace("\"", "&quot;") + "\""
         }
     }
 
@@ -157,9 +157,9 @@ class Epub(file: File) : WebDoc() {
     private inline fun replace(regex: Regex, text: String, transform: (java.util.regex.Matcher) -> String): String {
         val out = StringBuilder(text.length + 256)
         var last = 0
-        regex.each(text) { m ->
-            out.append(text, last, m.start()).append(transform(m))
-            last = m.end()
+        regex.each(text) { match ->
+            out.append(text, last, match.start()).append(transform(match))
+            last = match.end()
         }
         return out.append(text, last, text.length).toString()
     }

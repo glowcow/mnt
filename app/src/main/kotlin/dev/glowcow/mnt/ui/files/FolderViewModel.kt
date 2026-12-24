@@ -59,20 +59,20 @@ class Crumb(val label: String, val path: String)
 /** What the details sheet tells about the chosen items. */
 class Details(val bytes: Long, val items: Long)
 
-class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel() {
+class FolderViewModel(val path: String, private val container: AppContainer) : ViewModel() {
     // What the folder holds as read from the store; null until read, and empty with [closed] when it cannot be.
     private val read = MutableStateFlow<List<Node>?>(null)
     private val closed = MutableStateFlow(false)
     private val slow = MutableStateFlow<Long?>(null)
 
-    val settings: StateFlow<AppSettings> = c.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+    val settings: StateFlow<AppSettings> = container.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
-    val content: StateFlow<FolderContent> = combine(read, closed, slow, settings) { nodes, closed, slow, s ->
+    val content: StateFlow<FolderContent> = combine(read, closed, slow, settings) { nodes, closed, slow, current ->
         when {
             slow != null -> FolderContent.Slow(slow)
             closed -> FolderContent.Closed
             nodes == null -> FolderContent.Loading
-            else -> FolderContent.Listed(Listing.arrange(nodes, s.sortBy, s.sortDescending, s.showHidden))
+            else -> FolderContent.Listed(Listing.arrange(nodes, current.sortBy, current.sortDescending, current.showHidden))
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, FolderContent.Loading)
 
@@ -84,8 +84,8 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
     val selection = MutableStateFlow<Set<String>>(emptySet())
     private var before = emptySet<String>()
 
-    val progress: StateFlow<TransferProgress?> = c.transfers.progress
-    val clip: StateFlow<Clip?> = c.transfers.clip
+    val progress: StateFlow<TransferProgress?> = container.transfers.progress
+    val clip: StateFlow<Clip?> = container.transfers.clip
 
     // The place outside the phone's file system this folder lies in; null on the phone and its drives.
     private val remote = Remote.id(path)
@@ -97,10 +97,10 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
     private val far = remote != null && archive == null
 
     /** How far the archive is read through to learn what it holds, 0–1; null when it is not being read. */
-    val reading: StateFlow<Float?> = remote?.let { c.archives.store(it)?.reading } ?: MutableStateFlow(null)
+    val reading: StateFlow<Float?> = remote?.let { container.archives.store(it)?.reading } ?: MutableStateFlow(null)
 
     /** False inside an archive: nothing can be made, renamed, moved or deleted there. */
-    val writes: Boolean = c.files.writes(path)
+    val writes: Boolean = container.files.writes(path)
 
     /** How far a file of the archive is copied out for another app to open, 0–1; null when none is. */
     val opening = MutableStateFlow<Float?>(null)
@@ -114,14 +114,14 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
         crumbs = crumbs(path)
         title = crumbs.lastOrNull()?.label ?: path
         // A transfer that ends anywhere may have changed what is here.
-        viewModelScope.launch { c.transfers.changes.collect { reload() } }
+        viewModelScope.launch { container.transfers.changes.collect { reload() } }
     }
 
     // In an archive, the way to the archive comes first, then the archive by its name, then the folders inside.
     private fun crumbs(path: String): List<Crumb> {
         val archive = Archives.of(path)
-        val root = if (archive != null) Archives.root(archive) else c.roots.of(path)?.path
-        val head = if (archive != null) crumbs(Paths.parent(archive)) + Crumb(Paths.name(archive), root!!) else listOfNotNull(c.roots.of(path)?.let { Crumb(it.label, it.path) })
+        val root = if (archive != null) Archives.root(archive) else container.roots.of(path)?.path
+        val head = if (archive != null) crumbs(Paths.parent(archive)) + Crumb(Paths.name(archive), root!!) else listOfNotNull(container.roots.of(path)?.let { Crumb(it.label, it.path) })
         val steps = path.removePrefix(root.orEmpty()).split('/').filter { it.isNotEmpty() }
         var at = root.orEmpty()
         return head + steps.map { step ->
@@ -136,15 +136,15 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
         counting?.cancel()
         counting = viewModelScope.launch {
             // A big stream is read through only once the user agrees to wait.
-            slow.value = remote?.takeIf { archive != null }?.let { c.archives.store(it)?.slow() }
+            slow.value = remote?.takeIf { archive != null }?.let { container.archives.store(it)?.slow() }
             if (slow.value != null) return@launch
             val started = System.nanoTime()
-            val nodes = c.files.list(path)
+            val nodes = container.files.list(path)
             // A server's top folder opened the first time is the server reached, or not.
             if (read.value == null && far && path == Remote.root(remote!!)) {
-                if (nodes == null) c.haptics.done(false) else if ((System.nanoTime() - started) / 1_000_000 >= Haptics.WAIT_MS) c.haptics.done(true)
+                if (nodes == null) container.haptics.done(false) else if ((System.nanoTime() - started) / 1_000_000 >= Haptics.WAIT_MS) container.haptics.done(true)
             }
-            val hidden = c.settings.settings.first().showHidden
+            val hidden = container.settings.settings.first().showHidden
             // Looking into every folder of a place on the network would take as many trips there.
             val folders = if (!far) nodes.orEmpty().filter { it.directory } else emptyList()
             // The list waits a moment for its folders to be counted, so it shows up whole instead of
@@ -169,7 +169,7 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
             val counted = coroutineScope {
                 batch.map { folder ->
                     async {
-                        val inside = c.files.list(folder.path)?.filter { hidden || !it.hidden } ?: return@async null
+                        val inside = container.files.list(folder.path)?.filter { hidden || !it.hidden } ?: return@async null
                         val within = inside.count { it.directory }
                         folder.path to Holds(files = inside.size - within, folders = within)
                     }
@@ -203,13 +203,13 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
 
     /** Takes the ticked rows to be pasted elsewhere. */
     fun pick(move: Boolean) {
-        c.transfers.clip.value = Clip(selected().map { it.path }, move, extract = !writes)
+        container.transfers.clip.value = Clip(selected().map { it.path }, move, extract = !writes)
         clearSelection()
     }
 
     /** Takes the ticked rows to be packed elsewhere into an archive called [name]. */
     fun pickZip(name: String) {
-        c.transfers.clip.value = Clip(selected().map { it.path }, move = false, zip = if (name.endsWith(ZIP, ignoreCase = true)) name else name + ZIP)
+        container.transfers.clip.value = Clip(selected().map { it.path }, move = false, zip = if (name.endsWith(ZIP, ignoreCase = true)) name else name + ZIP)
         clearSelection()
     }
 
@@ -225,7 +225,7 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
     }
 
     fun dropClip() {
-        c.transfers.clip.value = null
+        container.transfers.clip.value = null
     }
 
     /** How many of the items to paste would land on a name that is taken here. */
@@ -240,33 +240,33 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
     fun paste(conflict: Conflict): Boolean {
         val clip = clip.value ?: return true
         val taken = taken()
-        val started = clip.zip?.let { c.transfers.zip(clip.paths, Paths.child(path, Paths.free(it) { name -> name.lowercase() in taken })) }
-            ?: c.transfers.copy(clip.paths, path, clip.move, conflict)
+        val started = clip.zip?.let { container.transfers.zip(clip.paths, Paths.child(path, Paths.free(it) { name -> name.lowercase() in taken })) }
+            ?: container.transfers.copy(clip.paths, path, clip.move, conflict)
         if (!started) return false
         dropClip()
         return true
     }
 
     /** Whether what is deleted here can go to a bin: on the phone's own storage always, elsewhere when the setting says so. */
-    fun binned(): Boolean = remote == null && (c.volumes.of(path)?.primary == true || settings.value.binExternal)
+    fun binned(): Boolean = remote == null && (container.volumes.of(path)?.primary == true || settings.value.binExternal)
 
     /** Whether what lies here can be given another name. */
-    fun renames(): Boolean = c.files.renames(path)
+    fun renames(): Boolean = container.files.renames(path)
 
     /** Why this folder of a place on the network could not be read, in that place's own words. */
-    fun reason(): String? = remote?.takeIf { far }?.let { c.remotes.error(it) }
+    fun reason(): String? = remote?.takeIf { far }?.let { container.remotes.error(it) }
 
     /** Whether the server turned away for showing a certificate other than the one trusted. */
-    fun certificateChanged(): Boolean = remote?.takeIf { far }?.let { c.remotes.changed(it) } != null
+    fun certificateChanged(): Boolean = remote?.takeIf { far }?.let { container.remotes.changed(it) } != null
 
     /** Reads the archive through, however long that takes. */
     fun agree() {
-        remote?.let { c.archives.store(it)?.agree() }
+        remote?.let { container.archives.store(it)?.agree() }
         reload()
     }
 
     /** Why the archive this folder lies in could not be read. */
-    fun refused(): Reason? = remote?.let { c.archives.store(it)?.error?.reason }
+    fun refused(): Reason? = remote?.let { container.archives.store(it)?.error?.reason }
 
     /** Whether every ticked row is an archive that can be unpacked here. */
     fun unpacks(): Boolean = writes && selected().let { chosen -> chosen.isNotEmpty() && chosen.all { !it.directory && Archives.opens(it.name) } }
@@ -279,7 +279,7 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
             val name = Paths.free(stem) { it.lowercase() in taken }.also { taken += it.lowercase() }
             Unpacking(Archives.root(node.path), stem, Paths.child(path, name))
         }
-        if (!c.transfers.unpack(archives)) return false
+        if (!container.transfers.unpack(archives)) return false
         clearSelection()
         return true
     }
@@ -292,36 +292,36 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
         openJob?.cancel()
         openJob = viewModelScope.launch {
             opening.value = 0f
-            val target = File(c.cache, "$OPENED/${node.path.hashCode().toUInt()}/${node.name}")
-            val watching = remote?.let { c.archives.store(it) }?.let { store -> launch { store.reaching.collect { done -> if (done != null) opening.value = done } } }
+            val target = File(container.cache, "$OPENED/${node.path.hashCode().toUInt()}/${node.name}")
+            val watching = remote?.let { container.archives.store(it) }?.let { store -> launch { store.reaching.collect { done -> if (done != null) opening.value = done } } }
             val result = try {
                 // Interruptible: Stop lets go of a long way through the archive at once.
                 runInterruptible(Dispatchers.IO) {
                     target.parentFile?.mkdirs()
-                    c.files.read(node.path).use { input ->
+                    container.files.read(node.path).use { input ->
                         target.outputStream().use { output ->
                             val buffer = ByteArray(BUFFER)
                             var done = 0L
                             while (true) {
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                output.write(buffer, 0, n)
-                                done += n
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                output.write(buffer, 0, count)
+                                done += count
                                 if (node.size > 0) opening.value = (done.toFloat() / node.size).coerceAtMost(1f)
                             }
                         }
                     }
                 }
                 target.path to null
-            } catch (e: ArchiveException) {
+            } catch (error: ArchiveException) {
                 target.delete()
-                null to e.reason
+                null to error.reason
             } catch (_: IOException) {
                 target.delete()
                 null to Reason.BROKEN
-            } catch (e: CancellationException) {
+            } catch (error: CancellationException) {
                 withContext(NonCancellable + Dispatchers.IO) { target.delete() }
-                throw e
+                throw error
             } finally {
                 watching?.cancel()
                 opening.value = null
@@ -337,7 +337,7 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
     /** Into the bin, or [forGood] — also where there is no bin. */
     fun delete(forGood: Boolean): Boolean {
         val paths = selected().map { it.path }
-        if (!(if (forGood || !binned()) c.transfers.delete(paths) else c.transfers.discard(paths))) return false
+        if (!(if (forGood || !binned()) container.transfers.delete(paths) else container.transfers.discard(paths))) return false
         clearSelection()
         return true
     }
@@ -348,30 +348,30 @@ class FolderViewModel(val path: String, private val c: AppContainer) : ViewModel
     private fun taken(): Set<String> = read.value.orEmpty().mapTo(HashSet()) { it.name.lowercase() }
 
     fun createFolder(name: String, onDone: (Boolean) -> Unit) = viewModelScope.launch {
-        onDone(c.files.mkdir(Paths.child(path, name)))
+        onDone(container.files.mkdir(Paths.child(path, name)))
         reload()
     }
 
     fun rename(node: Node, name: String, onDone: (Boolean) -> Unit) = viewModelScope.launch {
-        onDone(c.files.rename(node.path, Paths.child(path, name)))
+        onDone(container.files.rename(node.path, Paths.child(path, name)))
         clearSelection()
         reload()
     }
 
     suspend fun details(nodes: List<Node>): Details {
-        val transfer = Transfer(c.files)
+        val transfer = Transfer(container.files)
         return Details(nodes.sumOf { transfer.bytes(it.path) }, nodes.sumOf { transfer.count(it.path) })
     }
 
-    suspend fun facts(node: Node): Facts? = c.files.facts(node.path)
+    suspend fun facts(node: Node): Facts? = container.files.facts(node.path)
 
-    fun display(path: String): String = c.roots.display(path)
+    fun display(path: String): String = container.roots.display(path)
 
-    fun stop() = c.transfers.stop()
+    fun stop() = container.transfers.stop()
 
-    fun setSort(by: SortBy, descending: Boolean) = viewModelScope.launch { c.settings.setSort(by, descending) }
+    fun setSort(by: SortBy, descending: Boolean) = viewModelScope.launch { container.settings.setSort(by, descending) }
 
-    fun togglePinned() = viewModelScope.launch { c.settings.togglePinned(path) }
+    fun togglePinned() = viewModelScope.launch { container.settings.togglePinned(path) }
 
     companion object {
         private const val COUNT_WAIT_MS = 150L

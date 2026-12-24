@@ -183,7 +183,7 @@ fun VideoScreen(
 @OptIn(UnstableApi::class)
 @Composable
 private fun Video(vm: VideoViewModel, video: VideoSettings, onBack: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current
@@ -268,12 +268,12 @@ private fun Video(vm: VideoViewModel, video: VideoSettings, onBack: () -> Unit) 
     var light by remember { mutableFloatStateOf(-1f) }
     DisposableEffect(activity) {
         onDispose {
-            activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
+            activity?.window?.let { target -> target.attributes = target.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
         }
     }
     fun setLight(to: Float) {
         light = to.coerceIn(0f, 1f)
-        activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = (light * light).coerceAtLeast(MIN_BRIGHTNESS) } }
+        activity?.window?.let { target -> target.attributes = target.attributes.apply { screenBrightness = (light * light).coerceAtLeast(MIN_BRIGHTNESS) } }
     }
     fun lightNow(): Float = light.takeIf { it >= 0f }
         ?: sqrt(Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(0f, 1f)
@@ -304,10 +304,10 @@ private fun Video(vm: VideoViewModel, video: VideoSettings, onBack: () -> Unit) 
     val boxNow = rememberUpdatedState(box)
     val frameNow = rememberUpdatedState(frame)
     fun held(at: Offset, by: Float): Offset {
-        val b = boxNow.value
-        val f = frameNow.value
-        val x = ((f.width * by - b.width) / 2f).coerceAtLeast(0f)
-        val y = ((f.height * by - b.height) / 2f).coerceAtLeast(0f)
+        val screen = boxNow.value
+        val picture = frameNow.value
+        val x = ((picture.width * by - screen.width) / 2f).coerceAtLeast(0f)
+        val y = ((picture.height * by - screen.height) / 2f).coerceAtLeast(0f)
         return Offset(at.x.coerceIn(-x, x), at.y.coerceIn(-y, y))
     }
     Box(Modifier.fillMaxSize().pageMotion().background(Color.Black).onSizeChanged { box = it }) {
@@ -338,10 +338,10 @@ private fun Video(vm: VideoViewModel, video: VideoSettings, onBack: () -> Unit) 
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.size >= 2 && (mode == 0 || mode == PINCH)) {
                                 mode = PINCH
-                                val a = pressed[0].position
-                                val b = pressed[1].position
-                                val apart = (a - b).getDistance()
-                                val centre = (a + b) / 2f
+                                val first = pressed[0].position
+                                val second = pressed[1].position
+                                val apart = (first - second).getDistance()
+                                val centre = (first + second) / 2f
                                 if (spread == 0f) {
                                     spread = apart
                                     startZoom = zoom
@@ -355,8 +355,8 @@ private fun Video(vm: VideoViewModel, video: VideoSettings, onBack: () -> Unit) 
                                         next = stop
                                     }
                                     // The point under the fingers stays under them.
-                                    val f = centre - Offset(size.width / 2f, size.height / 2f)
-                                    pan = held((pan - f) * (next / zoom) + f + (centre - last), next)
+                                    val fromCentre = centre - Offset(size.width / 2f, size.height / 2f)
+                                    pan = held((pan - fromCentre) * (next / zoom) + fromCentre + (centre - last), next)
                                     zoom = next
                                     last = centre
                                     readout = Readout(text = "${(zoom * 100).roundToInt()} %")
@@ -442,14 +442,14 @@ private fun Video(vm: VideoViewModel, video: VideoSettings, onBack: () -> Unit) 
             }
         }
 
-        skipped?.let { s ->
+        skipped?.let { skip ->
             Text(
-                (if (s.forward) "+" else "−") + stringResource(R.string.video_seconds, (s.by / 1000).toInt()),
-                color = c.text,
+                (if (skip.forward) "+" else "−") + stringResource(R.string.video_seconds, (skip.by / 1000).toInt()),
+                color = colors.text,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .align(if (s.forward) Alignment.CenterEnd else Alignment.CenterStart)
+                    .align(if (skip.forward) Alignment.CenterEnd else Alignment.CenterStart)
                     .padding(horizontal = 48.dp)
                     .clip(CircleShape)
                     .background(SCRIM)
@@ -476,7 +476,7 @@ private fun Video(vm: VideoViewModel, video: VideoSettings, onBack: () -> Unit) 
                 )
             }
         }
-        readout?.let { r -> ReadoutPill(r, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = 56.dp)) }
+        readout?.let { shown -> ReadoutPill(shown, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = 56.dp)) }
     }
 
     // A video left part way asks whether to go on from there; put away, it goes on.
@@ -549,7 +549,7 @@ private fun Video(vm: VideoViewModel, video: VideoSettings, onBack: () -> Unit) 
                     IconButton48(MntIcons.Minus, stringResource(R.string.video_delay_earlier)) { vm.subtitleDelay -= DELAY_STEP_MS }
                     Text(
                         delayName(vm.subtitleDelay),
-                        color = c.text,
+                        color = colors.text,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         style = TextStyle(fontFeatureSettings = "tnum"),
@@ -633,8 +633,8 @@ private fun Surface(vm: VideoViewModel, frame: IntSize, grown: IntSize, pan: Off
             },
             onRelease = { vm.detach(it.getChildAt(0) as SurfaceView) },
             modifier = modifier.onGloballyPositioned {
-                val r = it.boundsInWindow()
-                onRect(android.graphics.Rect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt()))
+                val bounds = it.boundsInWindow()
+                onRect(android.graphics.Rect(bounds.left.roundToInt(), bounds.top.roundToInt(), bounds.right.roundToInt(), bounds.bottom.roundToInt()))
             },
         )
     }
@@ -644,7 +644,7 @@ private fun Surface(vm: VideoViewModel, frame: IntSize, grown: IntSize, pan: Off
 @kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AnimatedVisibilityScope.Controls(vm: VideoViewModel, statusBar: Boolean, onBack: () -> Unit, onPip: () -> Unit, onSheet: (VideoSheet) -> Unit, onTurn: () -> Unit, onTouch: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val id = vm.current ?: vm.path
     val named = Videos.named(Paths.name(id))
     Box(Modifier.fillMaxSize()) {
@@ -665,7 +665,7 @@ private fun AnimatedVisibilityScope.Controls(vm: VideoViewModel, statusBar: Bool
             verticalAlignment = Alignment.Top,
         ) {
             Column(Modifier.weight(1f).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(named.title, color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(named.title, color = colors.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val minutes = vm.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { ((it + 30_000) / 60_000).toInt() }
                 val parts = listOfNotNull(
                     named.season?.let { stringResource(R.string.video_episode, it, named.episode ?: 0) },
@@ -675,7 +675,7 @@ private fun AnimatedVisibilityScope.Controls(vm: VideoViewModel, statusBar: Bool
                 val quality = Videos.quality(vm.size.width, vm.size.height)
                 val hdr = vm.format?.colorInfo?.colorTransfer.let { it == C.COLOR_TRANSFER_ST2084 || it == C.COLOR_TRANSFER_HLG }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (parts.isNotEmpty()) Text(parts.joinToString(" · "), color = c.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (parts.isNotEmpty()) Text(parts.joinToString(" · "), color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     quality?.let { Pill(it) }
                     if (hdr) Pill("HDR")
                     // Where the picture is decoded: the phone's hardware, or its processor.
@@ -691,30 +691,30 @@ private fun AnimatedVisibilityScope.Controls(vm: VideoViewModel, statusBar: Bool
             horizontalArrangement = Arrangement.spacedBy(40.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Disc(MntIcons.SkipBack, stringResource(R.string.video_previous), SIDE_DISC, 26.dp, SCRIM, c.text, vm.canPrevious) {
+            Disc(MntIcons.SkipBack, stringResource(R.string.video_previous), SIDE_DISC, 26.dp, SCRIM, colors.text, vm.canPrevious) {
                 vm.previous()
                 onTouch()
             }
             Box(
-                Modifier.size(PLAY_DISC).clip(CircleShape).background(c.accent).clickable(role = Role.Button) {
+                Modifier.size(PLAY_DISC).clip(CircleShape).background(colors.accent).clickable(role = Role.Button) {
                     vm.toggle()
                     onTouch()
                 },
                 contentAlignment = Alignment.Center,
             ) {
                 if (vm.waiting && !vm.ended) {
-                    CircularProgressIndicator(color = c.onAccent, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+                    CircularProgressIndicator(color = colors.onAccent, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
                 } else {
                     val playing = vm.playing
                     Icon(
                         if (playing) MntIcons.Pause else MntIcons.Play,
                         stringResource(if (playing) R.string.player_pause else R.string.player_play),
-                        tint = c.onAccent,
+                        tint = colors.onAccent,
                         modifier = Modifier.size(30.dp),
                     )
                 }
             }
-            Disc(MntIcons.SkipForward, stringResource(R.string.video_next), SIDE_DISC, 26.dp, SCRIM, c.text, vm.canNext) {
+            Disc(MntIcons.SkipForward, stringResource(R.string.video_next), SIDE_DISC, 26.dp, SCRIM, colors.text, vm.canNext) {
                 vm.next()
                 onTouch()
             }
@@ -747,7 +747,7 @@ private fun AnimatedVisibilityScope.Controls(vm: VideoViewModel, statusBar: Bool
                     if (at >= 0) {
                         Text(
                             chapterName(vm.chapters[at], at),
-                            color = c.text,
+                            color = colors.text,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
@@ -769,16 +769,16 @@ private fun AnimatedVisibilityScope.Controls(vm: VideoViewModel, statusBar: Bool
 /** The time gone, the line to seek along, and the time left. */
 @Composable
 private fun Seek(vm: VideoViewModel, now: Long, onTouch: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     var held by remember { mutableFloatStateOf(-1f) }
     val length = vm.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
     val fraction = if (held >= 0f) held else if (length > 0) (now.toFloat() / length).coerceIn(0f, 1f) else 0f
     val style = TextStyle(fontFeatureSettings = "tnum")
     val at = (fraction * length).toLong()
     val measurer = rememberTextMeasurer()
-    val label = TextStyle(color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+    val label = TextStyle(color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(clock(at), color = c.text, fontSize = 14.sp, style = style)
+        Text(clock(at), color = colors.text, fontSize = 14.sp, style = style)
         Canvas(
             Modifier
                 .weight(1f)
@@ -810,11 +810,11 @@ private fun Seek(vm: VideoViewModel, now: Long, onTouch: () -> Unit) {
         ) {
             val y = size.height / 2
             val thick = TRACK.toPx()
-            val r = (if (held >= 0f) THUMB_HELD else THUMB).toPx() / 2
+            val radius = (if (held >= 0f) THUMB_HELD else THUMB).toPx() / 2
             val x = size.width * fraction
             val corner = CornerRadius(thick / 2)
             drawRoundRect(Color.White.copy(alpha = REST), Offset(0f, y - thick / 2), Size(size.width, thick), corner)
-            drawRoundRect(c.accent, Offset(0f, y - thick / 2), Size(x, thick), corner)
+            drawRoundRect(colors.accent, Offset(0f, y - thick / 2), Size(x, thick), corner)
             // Where each chapter begins, a notch in the line.
             if (length > 0) {
                 val notch = NOTCH.toPx()
@@ -823,7 +823,7 @@ private fun Seek(vm: VideoViewModel, now: Long, onTouch: () -> Unit) {
                     drawRect(Color.Black, Offset(cx - notch / 2, y - thick / 2), Size(notch, thick))
                 }
             }
-            drawCircle(Color.White, r, Offset(x.coerceIn(r, size.width - r), y))
+            drawCircle(Color.White, radius, Offset(x.coerceIn(radius, size.width - radius), y))
             // While held, the time it would go to stands in a pill over the dot, clear of the finger.
             if (held >= 0f) {
                 val text = measurer.measure(clock(at), label)
@@ -832,12 +832,12 @@ private fun Seek(vm: VideoViewModel, now: Long, onTouch: () -> Unit) {
                 val w = text.size.width + 2 * padX
                 val h = text.size.height + 2 * padY
                 val left = (x - w / 2).coerceIn(0f, maxOf(0f, size.width - w))
-                val top = y - r - PILL_GAP.toPx() - h
+                val top = y - radius - PILL_GAP.toPx() - h
                 drawRoundRect(SCRIM, Offset(left, top), Size(w, h), CornerRadius(h / 2))
                 drawText(text, topLeft = Offset(left + padX, top + padY))
             }
         }
-        Text(if (length > 0) "-" + clock(length - at) else "", color = c.text, fontSize = 14.sp, style = style)
+        Text(if (length > 0) "-" + clock(length - at) else "", color = colors.text, fontSize = 14.sp, style = style)
     }
 }
 
@@ -874,20 +874,20 @@ private fun Pill(text: String) {
 }
 
 @Composable
-private fun ReadoutPill(r: Readout, modifier: Modifier) {
-    val c = MntTheme.colors
+private fun ReadoutPill(readout: Readout, modifier: Modifier) {
+    val colors = MntTheme.colors
     Row(
         modifier.clip(CircleShape).background(SCRIM).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        r.icon?.let { Icon(it, null, tint = c.text, modifier = Modifier.size(20.dp)) }
-        r.level?.let { level ->
+        readout.icon?.let { Icon(it, null, tint = colors.text, modifier = Modifier.size(20.dp)) }
+        readout.level?.let { level ->
             Box(Modifier.width(120.dp).height(TRACK).clip(CircleShape).background(Color.White.copy(alpha = REST))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(level).background(c.accent))
+                Box(Modifier.fillMaxHeight().fillMaxWidth(level).background(colors.accent))
             }
         }
-        r.text?.let { Text(it, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(fontFeatureSettings = "tnum")) }
+        readout.text?.let { Text(it, color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(fontFeatureSettings = "tnum")) }
     }
 }
 
@@ -912,22 +912,22 @@ private fun MediaInfo(vm: VideoViewModel) {
             GroupRow(stringResource(R.string.video_info_length), value = clock(vm.duration))
         }
     }
-    vm.format?.let { f ->
+    vm.format?.let { known ->
         Group(Modifier.padding(top = 12.dp)) {
-            val depth = f.colorInfo?.lumaBitdepth?.takeIf { it != Format.NO_VALUE && it > 8 }
-            GroupRow(stringResource(R.string.video_info_codec), value = listOfNotNull(VIDEO_CODINGS[f.sampleMimeType] ?: f.sampleMimeType, depth?.let { stringResource(R.string.player_bits, it) }).joinToString(" · "))
+            val depth = known.colorInfo?.lumaBitdepth?.takeIf { it != Format.NO_VALUE && it > 8 }
+            GroupRow(stringResource(R.string.video_info_codec), value = listOfNotNull(VIDEO_CODINGS[known.sampleMimeType] ?: known.sampleMimeType, depth?.let { stringResource(R.string.player_bits, it) }).joinToString(" · "))
             GroupDivider()
-            GroupRow(stringResource(R.string.video_info_resolution), value = "${f.width} × ${f.height}")
-            if (f.frameRate > 0f) {
+            GroupRow(stringResource(R.string.video_info_resolution), value = "${known.width} × ${known.height}")
+            if (known.frameRate > 0f) {
                 GroupDivider()
-                GroupRow(stringResource(R.string.video_info_frame_rate), value = String.format(Locale.ROOT, "%.3f", f.frameRate).trimEnd('0').trimEnd('.') + " fps")
+                GroupRow(stringResource(R.string.video_info_frame_rate), value = String.format(Locale.ROOT, "%.3f", known.frameRate).trimEnd('0').trimEnd('.') + " fps")
             }
-            bitrate(f)?.let {
+            bitrate(known)?.let {
                 GroupDivider()
                 GroupRow(stringResource(R.string.video_info_bitrate), value = stringResource(R.string.video_info_kbps, it / 1000))
             }
             GroupDivider()
-            GroupRow(stringResource(R.string.video_info_range), value = range(f))
+            GroupRow(stringResource(R.string.video_info_range), value = range(known))
             vm.hardware?.let { onPhone ->
                 GroupDivider()
                 GroupRow(stringResource(R.string.video_info_decoder), value = (vm.hardwareDecoder ?: "FFmpeg") + " · " + if (onPhone) hardware else processor)
@@ -935,14 +935,14 @@ private fun MediaInfo(vm: VideoViewModel) {
         }
     }
     vm.audioTracks.firstOrNull { it.selected }?.let { choice ->
-        val f = choice.format
+        val known = choice.format
         Group(Modifier.padding(top = 12.dp)) {
             GroupRow(stringResource(R.string.video_audio), value = trackName(choice, vm.audioTracks.indexOf(choice) + 1))
-            if (f.sampleRate != Format.NO_VALUE) {
+            if (known.sampleRate != Format.NO_VALUE) {
                 GroupDivider()
-                GroupRow(stringResource(R.string.video_info_sample_rate), value = stringResource(R.string.player_khz, dev.glowcow.mnt.ui.player.khz(f.sampleRate)))
+                GroupRow(stringResource(R.string.video_info_sample_rate), value = stringResource(R.string.player_khz, dev.glowcow.mnt.ui.player.khz(known.sampleRate)))
             }
-            bitrate(f)?.let {
+            bitrate(known)?.let {
                 GroupDivider()
                 GroupRow(stringResource(R.string.video_info_bitrate), value = stringResource(R.string.video_info_kbps, it / 1000))
             }
@@ -951,13 +951,13 @@ private fun MediaInfo(vm: VideoViewModel) {
 }
 
 @OptIn(UnstableApi::class)
-private fun bitrate(f: Format): Int? = listOf(f.averageBitrate, f.bitrate, f.peakBitrate).firstOrNull { it != Format.NO_VALUE && it > 0 }
+private fun bitrate(format: Format): Int? = listOf(format.averageBitrate, format.bitrate, format.peakBitrate).firstOrNull { it != Format.NO_VALUE && it > 0 }
 
 @OptIn(UnstableApi::class)
-private fun range(f: Format): String = when {
-    f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || f.codecs?.startsWith("dvh") == true -> "Dolby Vision"
-    f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
-    f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
+private fun range(format: Format): String = when {
+    format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || format.codecs?.startsWith("dvh") == true -> "Dolby Vision"
+    format.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
+    format.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
     else -> "SDR"
 }
 
@@ -968,26 +968,26 @@ private fun chapterName(chapter: Chapter, index: Int): String = chapter.title ?:
 @OptIn(UnstableApi::class)
 @Composable
 private fun trackName(choice: Choice, number: Int): String {
-    val f = choice.format
+    val known = choice.format
     val locale = LocalConfiguration.current.locales[0]
-    val language = f.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
+    val language = known.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
         ?.let { Locale.forLanguageTag(it).getDisplayLanguage(locale).takeIf(String::isNotBlank) ?: it }
         ?.replaceFirstChar { it.titlecase(locale) }
-    val title = f.label?.takeIf { it.isNotBlank() && !it.equals(language, ignoreCase = true) }
-    val forced = if (f.selectionFlags and C.SELECTION_FLAG_FORCED != 0) stringResource(R.string.video_forced) else null
-    return listOfNotNull(language ?: stringResource(R.string.video_track, number), title, forced, coding(f)).joinToString(" · ")
+    val title = known.label?.takeIf { it.isNotBlank() && !it.equals(language, ignoreCase = true) }
+    val forced = if (known.selectionFlags and C.SELECTION_FLAG_FORCED != 0) stringResource(R.string.video_forced) else null
+    return listOfNotNull(language ?: stringResource(R.string.video_track, number), title, forced, coding(known)).joinToString(" · ")
 }
 
 @OptIn(UnstableApi::class)
-private fun coding(f: Format): String? {
-    val name = CODINGS[f.sampleMimeType] ?: return null
-    val channels = when (f.channelCount) {
+private fun coding(format: Format): String? {
+    val name = CODINGS[format.sampleMimeType] ?: return null
+    val channels = when (format.channelCount) {
         Format.NO_VALUE, 0 -> null
         1 -> "1.0"
         2 -> "2.0"
         6 -> "5.1"
         8 -> "7.1"
-        else -> f.channelCount.toString()
+        else -> format.channelCount.toString()
     }
     return listOfNotNull(name, channels).joinToString(" · ")
 }

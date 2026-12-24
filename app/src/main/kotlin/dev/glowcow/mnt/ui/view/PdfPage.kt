@@ -92,7 +92,7 @@ class PdfSearch(private val scope: CoroutineScope, private val color: Int, priva
             val found = doc.searchDocument(text, 0 until doc.pageCount)
             matches = (0 until found.size).flatMap { i ->
                 val page = found.keyAt(i)
-                found.valueAt(i).mapNotNull { m -> m.bounds.firstOrNull()?.let { PdfRect(page, it) } }
+                found.valueAt(i).mapNotNull { match -> match.bounds.firstOrNull()?.let { PdfRect(page, it) } }
             }
             count = matches.size
             current = if (matches.isEmpty()) 0 else 1
@@ -108,8 +108,8 @@ class PdfSearch(private val scope: CoroutineScope, private val color: Int, priva
 
     private fun show() {
         val state = state ?: return
-        state.setHighlights(matches.mapIndexed { i, r -> Highlight(r, if (i == current - 1) brighter else color) })
-        matches.getOrNull(current - 1)?.let { r -> scope.launch { state.scrollToPosition(PdfPoint(r.pageNum, r.left, r.top)) } }
+        state.setHighlights(matches.mapIndexed { i, rect -> Highlight(rect, if (i == current - 1) brighter else color) })
+        matches.getOrNull(current - 1)?.let { rect -> scope.launch { state.scrollToPosition(PdfPoint(rect.pageNum, rect.left, rect.top)) } }
     }
 }
 
@@ -133,15 +133,15 @@ class PdfPages(private val scope: CoroutineScope) {
 
     val page: Int
         get() {
-            val s = state ?: return 0
-            val first = s.firstVisiblePage
+            val view = state ?: return 0
+            val first = view.firstVisiblePage
             val h = heights?.getOrNull(first) ?: return first
-            return if (s.firstVisiblePageOffset.y + h * s.zoom < middle && first + 1 < count) first + 1 else first
+            return if (view.firstVisiblePageOffset.y + h * view.zoom < middle && first + 1 < count) first + 1 else first
         }
 
     fun go(page: Int) {
-        val s = state ?: return
-        scope.launch { s.scrollToPage(page.coerceIn(0, count - 1)) }
+        val view = state ?: return
+        scope.launch { view.scrollToPage(page.coerceIn(0, count - 1)) }
     }
 }
 
@@ -171,13 +171,13 @@ fun PdfPage(
         try {
             document = SandboxedPdfLoader(context).openDocument(uri, password)
             locked = false
-        } catch (e: CancellationException) {
-            throw e
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: PdfPasswordException) {
             wrong = password != null
             locked = true
-        } catch (e: Exception) {
-            onFailed(e.message)
+        } catch (error: Exception) {
+            onFailed(error.message)
         }
     }
     DisposableEffect(document) {

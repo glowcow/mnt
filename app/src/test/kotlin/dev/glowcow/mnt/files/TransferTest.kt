@@ -58,7 +58,7 @@ class TransferTest {
         transfer.copy(listOf(File(temp.root, "src").path), dir("dst").path, move = false, conflict = Conflict.SKIP)
 
         assertEquals(8L to 8L, seen.last())
-        assertTrue(seen.zipWithNext().all { (a, b) -> a.first <= b.first })
+        assertTrue(seen.zipWithNext().all { (before, after) -> before.first <= after.first })
     }
 
     @Test

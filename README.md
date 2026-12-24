@@ -220,7 +220,7 @@ Check a downloaded file with `apksigner verify --print-certs <file>.apk`.
 
 The look is shared with [stackd](https://github.com/glowcow/stackd) and
 [Altair GNSS](https://github.com/glowcow/altair-gnss). The default *classic*
-scheme is neutral grey — light `#FAFAFA` / dark `#161616` backgrounds, accent
+scheme is neutral grey — light `#F1F1F1` / dark `#101010` backgrounds, accent
 `#1F6FEB`; the *warm* scheme has `#FAF9F5` / `#1A1A18` and accent `#D97757`.
 UI font: Arimo, with page titles in Cormorant Garamond and code in JetBrains
 Mono. Files, folders and places are drawn with Material Icon Theme, the icons
@@ -231,9 +231,9 @@ island of it: the list scrolls on under them, blurred — the viewer's pages
 too, which draw that glass in their own HTML. The accent and the
 red of deleting forever are drawn in Display P3 where the screen shows it.
 Pictures are shown on black in either theme.
-The launcher icon and the splash screen
-use the brand palette — paper `#F2F0EA`, ink `#14161A`, amber `#F5A524`; the
-icon is ink in either theme, the splash turns dark with the system. Word
+The launcher icon is a glass folder with
+a slash on amber, the same in either theme; the splash screen shows it on a
+tile over paper `#F2F0EA`, or ink `#14161A` with the system's dark theme. Word
 documents set in Times are shown in Tinos, which is as wide, so their lines
 and pages break where Word breaks them.
 

@@ -61,23 +61,23 @@ object Xml {
 
     /** Reads a whole document into a tree. */
     fun parse(input: InputStream): El {
-        val p = parser(input)
+        val pull = parser(input)
         val stack = ArrayList<Pair<String, Pair<Map<String, String>, MutableList<Any>>>>()
         var root: El? = null
         while (true) {
-            when (p.next()) {
+            when (pull.next()) {
                 XmlPullParser.START_TAG -> {
-                    val attrs = HashMap<String, String>(p.attributeCount * 2)
-                    for (i in 0 until p.attributeCount) attrs[p.getAttributeName(i)] = p.getAttributeValue(i)
-                    stack += p.name to (attrs to ArrayList())
+                    val attrs = HashMap<String, String>(pull.attributeCount * 2)
+                    for (i in 0 until pull.attributeCount) attrs[pull.getAttributeName(i)] = pull.getAttributeValue(i)
+                    stack += pull.name to (attrs to ArrayList())
                 }
                 XmlPullParser.END_TAG -> {
                     val (name, rest) = stack.removeAt(stack.lastIndex)
                     val el = El(name, rest.first, rest.second)
                     if (stack.isEmpty()) root = el else stack.last().second.second += el
                 }
-                XmlPullParser.TEXT, XmlPullParser.CDSECT -> stack.lastOrNull()?.second?.second?.add(p.text)
-                XmlPullParser.ENTITY_REF -> stack.lastOrNull()?.second?.second?.add(p.text ?: "")
+                XmlPullParser.TEXT, XmlPullParser.CDSECT -> stack.lastOrNull()?.second?.second?.add(pull.text)
+                XmlPullParser.ENTITY_REF -> stack.lastOrNull()?.second?.second?.add(pull.text ?: "")
                 XmlPullParser.END_DOCUMENT -> return root ?: El("", emptyMap(), emptyList())
             }
         }

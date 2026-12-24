@@ -123,7 +123,7 @@ class LocalStore(private val born: (String) -> Long? = { null }, private val rem
         if (!removable(path)) return out
         // Written means on the card or the drive, not in the phone's memory waiting to go there.
         return object : FilterOutputStream(out) {
-            override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
+            override fun write(buffer: ByteArray, off: Int, len: Int) = out.write(buffer, off, len)
 
             override fun close() {
                 try {

@@ -2,5 +2,4 @@
 <!-- The splash in the dark theme. -->
 <resources>
     <color name="splash_bg">#14161A</color>
-    <color name="splash_text">#F2F0EA</color>
 </resources>

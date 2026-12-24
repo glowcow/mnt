@@ -24,7 +24,7 @@ class Backup(private val context: Context, private val settings: SettingsStore, 
     /** Writes a backup to [uri], encrypted when [password] is given; the servers' passwords go only into an encrypted one. */
     suspend fun save(uri: Uri, password: String?): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            val s = settings.settings.first()
+            val current = settings.settings.first()
             val out = context.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")
             (if (password.isNullOrEmpty()) out else BackupCrypto.encrypt(out, password.toCharArray())).use {
                 BackupArchive.write(
@@ -33,10 +33,10 @@ class Backup(private val context: Context, private val settings: SettingsStore, 
                         createdAt = System.currentTimeMillis(),
                         app = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
                         settings = BackupSettings(
-                            s.theme.name, s.palette.name, s.appUpdate, s.showHidden, s.sortBy.name, s.sortDescending,
-                            s.pinned, s.hiddenPlaces.toList(), s.searches, s.binExternal,
-                            s.codeLight.name, s.codeDark.name, s.wrapLines, s.lineNumbers, s.linksInApp, s.pages,
-                            s.ultraHdr, s.thumbnails, s.thumbnailsFar, s.photoMap, s.waves, s.video, s.thumbnailsVideo,
+                            current.theme.name, current.palette.name, current.appUpdate, current.showHidden, current.sortBy.name, current.sortDescending,
+                            current.pinned, current.hiddenPlaces.toList(), current.searches, current.binExternal,
+                            current.codeLight.name, current.codeDark.name, current.wrapLines, current.lineNumbers, current.linksInApp, current.pages,
+                            current.ultraHdr, current.thumbnails, current.thumbnailsFar, current.photoMap, current.waves, current.video, current.thumbnailsVideo,
                         ),
                         servers = connections.list.value.map { if (password.isNullOrEmpty()) it.copy(password = "") else it },
                     ),
@@ -68,9 +68,9 @@ class Backup(private val context: Context, private val settings: SettingsStore, 
             connections.take(manifest.servers.filter { it.id.isNotBlank() }.distinctBy { it.id }.take(MAX_LIST), overwrite)
             if (overwrite) settings.restore(kept) else settings.add(kept.pinned, kept.searches)
             RestoreOutcome.RESTORED
-        } catch (e: WrongPasswordException) {
+        } catch (error: WrongPasswordException) {
             RestoreOutcome.WRONG_PASSWORD
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             RestoreOutcome.INVALID
         }
     }
@@ -82,33 +82,33 @@ class Backup(private val context: Context, private val settings: SettingsStore, 
         const val MAX_TEXT = 4_096
 
         /** What a backup holds as settings of this app: names it does not know give way to the defaults, lists are cut to a sane length. */
-        fun kept(b: BackupSettings): AppSettings {
-            val d = AppSettings()
+        fun kept(saved: BackupSettings): AppSettings {
+            val defaults = AppSettings()
             fun List<String>.sane() = filter { it.isNotBlank() && it.length <= MAX_TEXT }.distinct().take(MAX_LIST)
             return AppSettings(
-                theme = runCatching { ThemeMode.valueOf(b.theme) }.getOrDefault(d.theme),
-                palette = runCatching { Palette.valueOf(b.palette) }.getOrDefault(d.palette),
-                appUpdate = b.appUpdate,
-                showHidden = b.showHidden,
-                binExternal = b.binExternal,
-                sortBy = runCatching { SortBy.valueOf(b.sortBy) }.getOrDefault(d.sortBy),
-                sortDescending = b.sortDescending,
-                pinned = b.pinned.sane().filter { it.startsWith('/') },
-                hiddenPlaces = b.hiddenPlaces.filter { name -> Place.entries.any { it.name == name } }.toSet(),
-                searches = b.searches.sane(),
-                codeLight = b.codeLight?.let { runCatching { CodeScheme.valueOf(it) }.getOrNull() } ?: d.codeLight,
-                codeDark = b.codeDark?.let { runCatching { CodeScheme.valueOf(it) }.getOrNull() } ?: d.codeDark,
-                wrapLines = b.wrapLines,
-                lineNumbers = b.lineNumbers,
-                linksInApp = b.linksInApp,
-                pages = b.pages,
-                ultraHdr = b.ultraHdr,
-                thumbnails = b.thumbnails,
-                thumbnailsFar = b.thumbnailsFar,
-                thumbnailsVideo = b.thumbnailsVideo,
-                photoMap = b.photoMap,
-                waves = b.waves,
-                video = b.video,
+                theme = runCatching { ThemeMode.valueOf(saved.theme) }.getOrDefault(defaults.theme),
+                palette = runCatching { Palette.valueOf(saved.palette) }.getOrDefault(defaults.palette),
+                appUpdate = saved.appUpdate,
+                showHidden = saved.showHidden,
+                binExternal = saved.binExternal,
+                sortBy = runCatching { SortBy.valueOf(saved.sortBy) }.getOrDefault(defaults.sortBy),
+                sortDescending = saved.sortDescending,
+                pinned = saved.pinned.sane().filter { it.startsWith('/') },
+                hiddenPlaces = saved.hiddenPlaces.filter { name -> Place.entries.any { it.name == name } }.toSet(),
+                searches = saved.searches.sane(),
+                codeLight = saved.codeLight?.let { runCatching { CodeScheme.valueOf(it) }.getOrNull() } ?: defaults.codeLight,
+                codeDark = saved.codeDark?.let { runCatching { CodeScheme.valueOf(it) }.getOrNull() } ?: defaults.codeDark,
+                wrapLines = saved.wrapLines,
+                lineNumbers = saved.lineNumbers,
+                linksInApp = saved.linksInApp,
+                pages = saved.pages,
+                ultraHdr = saved.ultraHdr,
+                thumbnails = saved.thumbnails,
+                thumbnailsFar = saved.thumbnailsFar,
+                thumbnailsVideo = saved.thumbnailsVideo,
+                photoMap = saved.photoMap,
+                waves = saved.waves,
+                video = saved.video,
             )
         }
     }

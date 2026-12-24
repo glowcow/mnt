@@ -194,7 +194,7 @@ fun MntRoot(openTab: Flow<TopTab>) {
         }
     }
 
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val pageDark = remember { mutableStateOf<Boolean?>(null) }
 
     // The full player comes up from below over every page: 0 down, 1 over the whole screen.
@@ -229,13 +229,11 @@ fun MntRoot(openTab: Flow<TopTab>) {
             Box(Modifier.onGloballyPositioned { miniAt = it.boundsInRoot() }) { MiniPlayer(playback, { expand() }, { drag(it) }, { settle(it) }) }
         }
     }
-    val lightIcons = if (covering && open.value > 0.5f) !c.isDark else !(pageDark.value ?: c.isDark)
-    // Lists lie on the plain ground, the pages of blocks on the grouped one.
+    val lightIcons = if (covering && open.value > 0.5f) !colors.isDark else !(pageDark.value ?: colors.isDark)
     val ground = when (backStack.lastOrNull()) {
-        is FolderRoute, SearchRoute, BinRoute -> c.bg
         // Pictures and videos are shown on black in any theme.
         is PhotoRoute, is VideoRoute -> Color.Black
-        else -> c.groupBg
+        else -> colors.groupBg
     }
     val view = LocalView.current
     SideEffect {
@@ -328,9 +326,9 @@ fun MntRoot(openTab: Flow<TopTab>) {
         try {
             progress.collect { open.snapTo(1f - it.progress) }
             collapse()
-        } catch (e: CancellationException) {
+        } catch (error: CancellationException) {
             expand()
-            throw e
+            throw error
         }
     }
 }

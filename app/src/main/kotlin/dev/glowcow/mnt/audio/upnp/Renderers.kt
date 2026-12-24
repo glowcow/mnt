@@ -126,22 +126,22 @@ object Renderers {
                                     icon?.let { device?.icons?.add(it) }
                                     icon = null
                                 }
-                                service != null && name != null -> service!![name] = value
-                                icon != null && name != null -> icon!![name] = value
+                                service != null && name != null -> service[name] = value
+                                icon != null && name != null -> icon[name] = value
                                 device != null && name in FIELDS -> device.fields[name!!] = value
                             }
                             text = StringBuilder()
                         }
                     }
                 }
-                val renderer = devices.firstOrNull { d -> d.services.any { it["serviceType"]?.contains(":AVTransport:") == true } } ?: return null
+                val renderer = devices.firstOrNull { device -> device.services.any { it["serviceType"]?.contains(":AVTransport:") == true } } ?: return null
                 val transport = renderer.services.first { it["serviceType"]?.contains(":AVTransport:") == true }
                 val rendering = renderer.services.firstOrNull { it["serviceType"]?.contains(":RenderingControl:") == true }
                 // The device that holds the renderer says what it is when the renderer itself does not; it is the last to close.
                 val root = devices.last()
                 fun field(name: String) = renderer.fields[name] ?: root.fields[name]
                 val maker = field("manufacturer")?.let(::maker)
-                val model = (field("displayName") ?: field("modelName"))?.let { m -> maker?.let { m.removePrefix(it).trim() } ?: m }?.ifBlank { null }
+                val model = (field("displayName") ?: field("modelName"))?.let { model -> maker?.let { model.removePrefix(it).trim() } ?: model }?.ifBlank { null }
                 // A PNG the size of a row's picture or larger, else the largest there is.
                 val icons = renderer.icons.ifEmpty { root.icons }.sortedBy { it["width"]?.toIntOrNull() ?: 0 }
                 val picture = (icons.firstOrNull { it["mimetype"] == "image/png" && (it["width"]?.toIntOrNull() ?: 0) >= ICON_PX } ?: icons.lastOrNull())?.get("url")

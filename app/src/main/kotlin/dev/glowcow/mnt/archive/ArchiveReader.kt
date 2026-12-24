@@ -61,9 +61,9 @@ abstract class ArchiveSource : Closeable {
     /** The block the native reader asks for. A thread interrupted — a page left — stops the reading there. */
     fun read(block: ByteArray): Int {
         if (Thread.interrupted()) throw InterruptedException()
-        val n = fill(block)
+        val count = fill(block)
         heard?.invoke(if (size > 0) position.toFloat() / size else 1f)
-        return n
+        return count
     }
 
     /** Fills [block] from [position] on: how many bytes, 0 at the end. */
@@ -91,10 +91,10 @@ class FileSource(file: File) : ArchiveSource() {
     override val size: Long = access.length()
 
     override fun fill(block: ByteArray): Int {
-        val n = access.channel.read(ByteBuffer.wrap(block), position)
-        if (n <= 0) return 0
-        position += n
-        return n
+        val count = access.channel.read(ByteBuffer.wrap(block), position)
+        if (count <= 0) return 0
+        position += count
+        return count
     }
 
     override fun close() = access.close()
@@ -119,15 +119,15 @@ class StoreSource(private val files: FileStore, private val path: String, overri
             if (skipped < 0) return 0
             at += skipped
         }
-        var n = 0
-        while (n < block.size) {
-            val got = input.read(block, n, block.size - n)
+        var count = 0
+        while (count < block.size) {
+            val got = input.read(block, count, block.size - count)
             if (got < 0) break
-            n += got
+            count += got
         }
-        at += n
-        position += n
-        return n
+        at += count
+        position += count
+        return count
     }
 
     override fun close() {
@@ -160,9 +160,9 @@ class ArchiveReader(private val source: ArchiveSource, formats: Formats) : Walk 
     init {
         handle = try {
             open(source, formats.ordinal)
-        } catch (e: Throwable) {
+        } catch (error: Throwable) {
             source.close()
-            throw e
+            throw error
         }
         if (handle == 0L) {
             source.close()

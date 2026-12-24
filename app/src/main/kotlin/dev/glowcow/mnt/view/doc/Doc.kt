@@ -59,13 +59,13 @@ object Doc {
     /** A row's cells: where their edges stand, in twips from the margin, and what each says of itself. */
     private class TableDef(val edges: IntArray, val cells: List<CellDef>) {
         // sprmTSetBrc80 and sprmTSetBrc: a line for the sides it names (top 1, left 2, bottom 4, right 8) of a range of cells.
-        fun lines(g: ByteArray, at: Int, size: Int): TableDef {
-            val first = g.getOrElse(at + 1) { 0 }.toInt() and 0xFF
-            val last = g.getOrElse(at + 2) { 0 }.toInt() and 0xFF
-            val sides = g.getOrElse(at + 3) { 0 }.toInt() and 0x0F
-            val line = if (size == 4) brc80(g, at + 4) else brc(g, at + 4)
-            return TableDef(edges, cells.mapIndexed { i, c ->
-                if (i !in first until last) c else CellDef(c.flags, c.lines.mapIndexed { side, old -> if (sides and (1 shl side) != 0) line else old })
+        fun lines(grpprl: ByteArray, at: Int, size: Int): TableDef {
+            val first = grpprl.getOrElse(at + 1) { 0 }.toInt() and 0xFF
+            val last = grpprl.getOrElse(at + 2) { 0 }.toInt() and 0xFF
+            val sides = grpprl.getOrElse(at + 3) { 0 }.toInt() and 0x0F
+            val line = if (size == 4) brc80(grpprl, at + 4) else brc(grpprl, at + 4)
+            return TableDef(edges, cells.mapIndexed { i, cell ->
+                if (i !in first until last) cell else CellDef(cell.flags, cell.lines.mapIndexed { side, old -> if (sides and (1 shl side) != 0) line else old })
             })
         }
     }
@@ -99,8 +99,8 @@ object Doc {
 
         /** [grpprl] laid over [start]; [style] is what a toggle of 0x80 or 0x81 refers to. */
         fun chp(grpprl: ByteArray, start: Chp, style: Chp): Chp {
-            var c = start
-            fun toggle(b: Int, styled: Boolean) = when (b) {
+            var props = start
+            fun toggle(value: Int, styled: Boolean) = when (value) {
                 0 -> false
                 1 -> true
                 0x80 -> styled
@@ -108,66 +108,66 @@ object Doc {
                 else -> styled
             }
             sprms(grpprl, 0) { sprm, at, _ ->
-                val b = grpprl.getOrElse(at) { 0 }.toInt() and 0xFF
-                c = when (sprm) {
-                    0x0835 -> c.copy(bold = toggle(b, style.bold))
-                    0x0836 -> c.copy(italic = toggle(b, style.italic))
-                    0x0837, 0x2A53 -> c.copy(strike = toggle(b, style.strike))
-                    0x083A -> c.copy(smallCaps = toggle(b, style.smallCaps))
-                    0x083B -> c.copy(caps = toggle(b, style.caps))
-                    0x083C -> c.copy(vanish = toggle(b, style.vanish))
-                    0x2A3E -> c.copy(under = b != 0)
-                    0x2A48 -> c.copy(script = b)
-                    0x4A43 -> c.copy(size = u16(grpprl, at))
-                    0x4A4F -> c.copy(font = u16(grpprl, at))
-                    0x2A42 -> c.copy(color = ICO.getOrNull(b))
-                    0x6870 -> c.copy(color = if (grpprl.getOrElse(at + 3) { 0 }.toInt() and 0xFF == 0xFF) null else rgb(grpprl, at))
-                    0x2A0C -> c.copy(mark = ICO.getOrNull(b)?.takeIf { b != 0 })
-                    0x6A03 -> c.copy(picture = u32(grpprl, at))
+                val low = grpprl.getOrElse(at) { 0 }.toInt() and 0xFF
+                props = when (sprm) {
+                    0x0835 -> props.copy(bold = toggle(low, style.bold))
+                    0x0836 -> props.copy(italic = toggle(low, style.italic))
+                    0x0837, 0x2A53 -> props.copy(strike = toggle(low, style.strike))
+                    0x083A -> props.copy(smallCaps = toggle(low, style.smallCaps))
+                    0x083B -> props.copy(caps = toggle(low, style.caps))
+                    0x083C -> props.copy(vanish = toggle(low, style.vanish))
+                    0x2A3E -> props.copy(under = low != 0)
+                    0x2A48 -> props.copy(script = low)
+                    0x4A43 -> props.copy(size = u16(grpprl, at))
+                    0x4A4F -> props.copy(font = u16(grpprl, at))
+                    0x2A42 -> props.copy(color = ICO.getOrNull(low))
+                    0x6870 -> props.copy(color = if (grpprl.getOrElse(at + 3) { 0 }.toInt() and 0xFF == 0xFF) null else rgb(grpprl, at))
+                    0x2A0C -> props.copy(mark = ICO.getOrNull(low)?.takeIf { low != 0 })
+                    0x6A03 -> props.copy(picture = u32(grpprl, at))
                     0x2A33 -> style
-                    0x4A30 -> stds.getOrNull(u16(grpprl, at))?.chpx?.let { chp(it, c, c) } ?: c
-                    else -> c
+                    0x4A30 -> stds.getOrNull(u16(grpprl, at))?.chpx?.let { chp(it, props, props) } ?: props
+                    else -> props
                 }
             }
-            return c
+            return props
         }
 
         /** The paragraph properties of [grpprl] from [from], laid over [start]. */
         fun pap(grpprl: ByteArray, from: Int, start: Pap): Pap {
-            var p = start
+            var props = start
             sprms(grpprl, from) { sprm, at, _ ->
-                val b = grpprl.getOrElse(at) { 0 }.toInt() and 0xFF
+                val low = grpprl.getOrElse(at) { 0 }.toInt() and 0xFF
                 fun s16() = u16(grpprl, at).toShort().toInt()
-                p = when (sprm) {
-                    0x4600 -> pap(u16(grpprl, at)).let { st -> st.copy(table = p.table, rowEnd = p.rowEnd) }
-                    0x460B -> p.copy(list = u16(grpprl, at))
-                    0x260A -> p.copy(level = b)
-                    0x2416 -> p.copy(table = b != 0)
-                    0x2417, 0x244C -> p.copy(rowEnd = b != 0)
-                    0x2403, 0x2461 -> p.copy(align = b)
-                    0x2407 -> p.copy(pageBefore = b != 0)
-                    0x840E, 0x845D -> p.copy(right = s16())
-                    0x840F, 0x845E -> p.copy(left = s16())
-                    0x8411, 0x8460 -> p.copy(first = s16())
-                    0xA413 -> p.copy(before = u16(grpprl, at))
-                    0xA414 -> p.copy(after = u16(grpprl, at))
-                    0x6412 -> p.copy(line = s16(), lineRule = u16(grpprl, at + 2))
-                    0xC60D, 0xC615 -> if (rightTab(grpprl, at, sprm == 0xC615)) p.copy(rightTab = true) else p
-                    0xD608 -> p.copy(def = tableDef(grpprl, at))
-                    0x9602 -> p.copy(gap = s16())
-                    0x9407 -> p.copy(height = s16())
-                    0x3403, 0x3644 -> p.copy(cantSplit = b != 0)
-                    0x3404 -> p.copy(header = b != 0)
-                    0xD620 -> p.copy(def = p.def?.lines(grpprl, at, 4))
-                    0xD62F -> p.copy(def = p.def?.lines(grpprl, at, 8))
-                    0xD605 -> p.copy(borders = (0 until 6).map { brc80(grpprl, at + 1 + it * 4) })
-                    0xD613 -> p.copy(borders = (0 until 6).map { brc(grpprl, at + 1 + it * 8) })
+                props = when (sprm) {
+                    0x4600 -> pap(u16(grpprl, at)).let { st -> st.copy(table = props.table, rowEnd = props.rowEnd) }
+                    0x460B -> props.copy(list = u16(grpprl, at))
+                    0x260A -> props.copy(level = low)
+                    0x2416 -> props.copy(table = low != 0)
+                    0x2417, 0x244C -> props.copy(rowEnd = low != 0)
+                    0x2403, 0x2461 -> props.copy(align = low)
+                    0x2407 -> props.copy(pageBefore = low != 0)
+                    0x840E, 0x845D -> props.copy(right = s16())
+                    0x840F, 0x845E -> props.copy(left = s16())
+                    0x8411, 0x8460 -> props.copy(first = s16())
+                    0xA413 -> props.copy(before = u16(grpprl, at))
+                    0xA414 -> props.copy(after = u16(grpprl, at))
+                    0x6412 -> props.copy(line = s16(), lineRule = u16(grpprl, at + 2))
+                    0xC60D, 0xC615 -> if (rightTab(grpprl, at, sprm == 0xC615)) props.copy(rightTab = true) else props
+                    0xD608 -> props.copy(def = tableDef(grpprl, at))
+                    0x9602 -> props.copy(gap = s16())
+                    0x9407 -> props.copy(height = s16())
+                    0x3403, 0x3644 -> props.copy(cantSplit = low != 0)
+                    0x3404 -> props.copy(header = low != 0)
+                    0xD620 -> props.copy(def = props.def?.lines(grpprl, at, 4))
+                    0xD62F -> props.copy(def = props.def?.lines(grpprl, at, 8))
+                    0xD605 -> props.copy(borders = (0 until 6).map { brc80(grpprl, at + 1 + it * 4) })
+                    0xD613 -> props.copy(borders = (0 until 6).map { brc(grpprl, at + 1 + it * 8) })
                     // Properties too many for a page of their own wait in the Data stream.
-                    0x6646 -> data?.let { d -> u32(grpprl, at).takeIf { it >= 0 && it + 2 <= d.size }?.let { o -> pap(d.copyOfRange(o + 2, minOf(d.size, o + 2 + u16(d, o))), 0, p) } } ?: p
-                    else -> p
+                    0x6646 -> data?.let { stream -> u32(grpprl, at).takeIf { it >= 0 && it + 2 <= stream.size }?.let { offset -> pap(stream.copyOfRange(offset + 2, minOf(stream.size, offset + 2 + u16(stream, offset))), 0, props) } } ?: props
+                    else -> props
                 }
             }
-            return p
+            return props
         }
     }
 
@@ -215,30 +215,30 @@ object Doc {
 
             fun props(fcAt: Int): Pap = find(paras, fcAt)?.props?.takeIf { it.size >= 2 }?.let { styles.pap(it, 2, styles.pap(u16(it, 0))) } ?: styles.pap(0)
 
-            fun family(c: Chp) = fonts.getOrNull(c.font)?.let { (name, ff) -> Docx.family(if (ff == 1 && Docx.family(name).startsWith("Arimo")) "serif" else name) }
+            fun family(chp: Chp) = fonts.getOrNull(chp.font)?.let { (name, ff) -> Docx.family(if (ff == 1 && Docx.family(name).startsWith("Arimo")) "serif" else name) }
             // What of a run's setting differs from its paragraph's, as the paged layout reads it.
-            fun looksOf(c: Chp, around: Chp?): String = buildString {
-                if (c.size != around?.size) append("--sz:").append(Docx.points(c.size / 2f)).append(';')
-                if (c.font != around?.font) family(c)?.let { append("--ff:").append(it).append(';') }
-                if (c.color != around?.color && c.color != null) append("--fc:").append(Edge.hex(c.color)).append(';')
-                if (c.mark != around?.mark && c.mark != null) append("--hl:").append(Edge.hex(c.mark)).append(';')
-                if (c.caps && around?.caps != true) append("text-transform:uppercase;")
-                if (c.smallCaps && around?.smallCaps != true) append("font-variant:small-caps;")
+            fun looksOf(chp: Chp, around: Chp?): String = buildString {
+                if (chp.size != around?.size) append("--sz:").append(Docx.points(chp.size / 2f)).append(';')
+                if (chp.font != around?.font) family(chp)?.let { append("--ff:").append(it).append(';') }
+                if (chp.color != around?.color && chp.color != null) append("--fc:").append(Edge.hex(chp.color)).append(';')
+                if (chp.mark != around?.mark && chp.mark != null) append("--hl:").append(Edge.hex(chp.mark)).append(';')
+                if (chp.caps && around?.caps != true) append("text-transform:uppercase;")
+                if (chp.smallCaps && around?.smallCaps != true) append("font-variant:small-caps;")
             }
             fun close() {
-                val s = shown ?: return
-                if (s.script == 1) para.append("</sup>")
-                if (s.script == 2) para.append("</sub>")
-                if (s.strike) para.append("</s>")
-                if (s.under) para.append("</u>")
-                if (s.italic) para.append("</i>")
-                if (s.bold) para.append("</b>")
+                val chp = shown ?: return
+                if (chp.script == 1) para.append("</sup>")
+                if (chp.script == 2) para.append("</sub>")
+                if (chp.strike) para.append("</s>")
+                if (chp.under) para.append("</u>")
+                if (chp.italic) para.append("</i>")
+                if (chp.bold) para.append("</b>")
                 if (spanned) para.append("</span>")
                 spanned = false
                 shown = null
             }
-            fun open(c: Chp) {
-                val now = c.copy(picture = -1, vanish = false)
+            fun open(chp: Chp) {
+                val now = chp.copy(picture = -1, vanish = false)
                 if (now == shown) return
                 close()
                 val look = looksOf(now, base)
@@ -256,7 +256,7 @@ object Doc {
             fun endTable() {
                 if (rows.isEmpty()) return
                 // The columns are every edge any row has: a cell spans those between its own.
-                val grid = rows.flatMap { r -> r.second.def?.edges?.toList().orEmpty() }.distinct().sorted()
+                val grid = rows.flatMap { row -> row.second.def?.edges?.toList().orEmpty() }.distinct().sorted()
                 out.append("<div class=\"wide\"><table")
                 if (grid.size > 1) {
                     out.append(" style=\"--tw:").append(Docx.points((grid.last() - grid.first()) / 20f))
@@ -268,55 +268,55 @@ object Doc {
                 // A cell merged into the one above is left out, and that one spans the rows.
                 val spans = HashMap<Pair<Int, Int>, Int>()
                 val skipped = HashSet<Pair<Int, Int>>()
-                for ((r, entry) in rows.withIndex()) {
-                    val d = entry.second.def ?: continue
-                    for (c in entry.first.indices) {
-                        val f = d.cells.getOrNull(c)?.flags ?: 0
-                        if (f and 0x20 != 0 && f and 0x40 == 0) {
-                            var up = r - 1
-                            while (up >= 0 && Pair(up, c) in skipped) up--
+                for ((rowAt, entry) in rows.withIndex()) {
+                    val def = entry.second.def ?: continue
+                    for (cellAt in entry.first.indices) {
+                        val flags = def.cells.getOrNull(cellAt)?.flags ?: 0
+                        if (flags and 0x20 != 0 && flags and 0x40 == 0) {
+                            var up = rowAt - 1
+                            while (up >= 0 && Pair(up, cellAt) in skipped) up--
                             if (up >= 0) {
-                                spans[Pair(up, c)] = (spans[Pair(up, c)] ?: 1) + 1
-                                skipped += Pair(r, c)
+                                spans[Pair(up, cellAt)] = (spans[Pair(up, cellAt)] ?: 1) + 1
+                                skipped += Pair(rowAt, cellAt)
                             }
                         }
                     }
                 }
-                for ((r, entry) in rows.withIndex()) {
-                    val (cells, p) = entry
-                    val d = p.def
+                for ((rowAt, entry) in rows.withIndex()) {
+                    val (cells, props) = entry
+                    val def = props.def
                     out.append("<tr")
                     // A row Word may not break across pages goes to the next sheet whole.
                     // A heading row stands again at the top of every sheet the table goes on to.
-                    val classes = listOfNotNull("ns".takeIf { p.cantSplit }, "hr".takeIf { p.header })
+                    val classes = listOfNotNull("ns".takeIf { props.cantSplit }, "hr".takeIf { props.header })
                     if (classes.isNotEmpty()) out.append(" class=\"").append(classes.joinToString(" ")).append('"')
-                    if (p.height != 0) out.append(" style=\"height:").append(Docx.points(kotlin.math.abs(p.height) / 20f)).append('"')
+                    if (props.height != 0) out.append(" style=\"height:").append(Docx.points(kotlin.math.abs(props.height) / 20f)).append('"')
                     out.append('>')
-                    for ((c, html) in cells.withIndex()) {
-                        if (Pair(r, c) in skipped) continue
+                    for ((cellAt, html) in cells.withIndex()) {
+                        if (Pair(rowAt, cellAt) in skipped) continue
                         out.append("<td")
-                        spans[Pair(r, c)]?.let { out.append(" rowspan=\"").append(it).append('"') }
-                        if (d != null && c + 1 < d.edges.size) {
-                            val span = grid.indexOf(d.edges[c + 1]) - grid.indexOf(d.edges[c])
+                        spans[Pair(rowAt, cellAt)]?.let { out.append(" rowspan=\"").append(it).append('"') }
+                        if (def != null && cellAt + 1 < def.edges.size) {
+                            val span = grid.indexOf(def.edges[cellAt + 1]) - grid.indexOf(def.edges[cellAt])
                             if (span > 1) out.append(" colspan=\"").append(span).append('"')
                         }
-                        if (d != null) {
+                        if (def != null) {
                             val style = StringBuilder()
-                            val own = d.cells.getOrNull(c)?.lines
-                            val outer = p.borders
-                            val last = c == cells.size - 1
+                            val own = def.cells.getOrNull(cellAt)?.lines
+                            val outer = props.borders
+                            val last = cellAt == cells.size - 1
                             // A cell's own line, else the table's: its outer edge, or the line between cells.
                             listOf(
-                                "top" to (own?.get(0) ?: outer?.get(if (r == 0) 0 else 4)),
-                                "left" to (own?.get(1) ?: outer?.get(if (c == 0) 1 else 5)),
-                                "bottom" to (own?.get(2) ?: outer?.get(if (r == rows.size - 1) 2 else 4)),
+                                "top" to (own?.get(0) ?: outer?.get(if (rowAt == 0) 0 else 4)),
+                                "left" to (own?.get(1) ?: outer?.get(if (cellAt == 0) 1 else 5)),
+                                "bottom" to (own?.get(2) ?: outer?.get(if (rowAt == rows.size - 1) 2 else 4)),
                                 "right" to (own?.get(3) ?: outer?.get(if (last) 3 else 5)),
                             ).forEach { (side, line) ->
                                 style.append("border-").append(side).append(':')
                                 if (line == null || line.none) style.append("none") else style.append(Docx.points(line.width)).append(" solid ").append(Edge.hex(line.color))
                                 style.append(';')
                             }
-                            p.gap?.let { style.append("padding:0 ").append(Docx.points(it / 20f)).append(';') }
+                            props.gap?.let { style.append("padding:0 ").append(Docx.points(it / 20f)).append(';') }
                             out.append(" style=\"").append(style).append('"')
                         }
                         out.append('>').append(html).append("</td>")
@@ -327,7 +327,7 @@ object Doc {
                 rows.clear()
             }
 
-            fun endParagraph(p: Pap, into: StringBuilder) {
+            fun endParagraph(pap: Pap, into: StringBuilder) {
                 close()
                 if (linked) {
                     para.append("</a>")
@@ -335,7 +335,7 @@ object Doc {
                 }
                 var inner = para.toString()
                 para.setLength(0)
-                val sti = styles.sti(p.style)
+                val sti = styles.sti(pap.style)
                 // Title and Subtitle are built-in styles 62 and 74.
                 val level = when {
                     sti in 1..9 -> sti
@@ -344,45 +344,45 @@ object Doc {
                     else -> 0
                 }
                 val style = StringBuilder()
-                when (p.align) {
+                when (pap.align) {
                     1 -> style.append("text-align:center;")
                     2 -> style.append("text-align:right;")
                     3, 4, 5 -> style.append("text-align:justify;")
                 }
-                style.append("--sb:").append(Docx.points(p.before / 20f)).append(";--sa:").append(Docx.points(p.after / 20f)).append(';')
+                style.append("--sb:").append(Docx.points(pap.before / 20f)).append(";--sa:").append(Docx.points(pap.after / 20f)).append(';')
                 when {
-                    p.lineRule == 1 -> if (p.line != 240) style.append("--lh:").append(String.format(java.util.Locale.US, "%.3f", Docx.LINE * p.line / 240f)).append(';')
-                    p.line < 0 -> style.append("--lh:").append(Docx.points(-p.line / 20f)).append(';')
-                    p.line > 0 -> style.append("--lh:max(1.15em,").append(Docx.points(p.line / 20f)).append(");")
+                    pap.lineRule == 1 -> if (pap.line != 240) style.append("--lh:").append(String.format(java.util.Locale.US, "%.3f", Docx.LINE * pap.line / 240f)).append(';')
+                    pap.line < 0 -> style.append("--lh:").append(Docx.points(-pap.line / 20f)).append(';')
+                    pap.line > 0 -> style.append("--lh:max(1.15em,").append(Docx.points(pap.line / 20f)).append(");")
                 }
-                if (p.left != 0) style.append("--il:").append(Docx.points(p.left / 20f)).append(';')
-                if (p.right != 0) style.append("--ir:").append(Docx.points(p.right / 20f)).append(';')
-                if (p.first != 0) style.append("--ti:").append(Docx.points(p.first / 20f)).append(';')
+                if (pap.left != 0) style.append("--il:").append(Docx.points(pap.left / 20f)).append(';')
+                if (pap.right != 0) style.append("--ir:").append(Docx.points(pap.right / 20f)).append(';')
+                if (pap.first != 0) style.append("--ti:").append(Docx.points(pap.first / 20f)).append(';')
                 style.append(looksOf(base, null))
                 // Tabs keep their places: a right-aligned stop sends what follows the last one to the right edge.
                 if (inner.contains('\t')) {
                     val cut = inner.lastIndexOf('\t')
-                    inner = if (p.rightTab) inner.substring(0, cut) + "<span style=\"float:right\">" + inner.substring(cut + 1) + "</span>" else inner
+                    inner = if (pap.rightTab) inner.substring(0, cut) + "<span style=\"float:right\">" + inner.substring(cut + 1) + "</span>" else inner
                     if (inner.contains('\t')) style.append("white-space:pre-wrap;tab-size:35.4pt;")
                 }
                 // Word keeps every space: a run of them lines things up, as the signatures under a page do.
                 if (inner.contains("  ") && !style.contains("white-space")) style.append("white-space:pre-wrap;")
-                if (p.pageBefore && into === out) out.append("<hr class=\"pb\">")
+                if (pap.pageBefore && into === out) out.append("<hr class=\"pb\">")
                 val tag = if (level > 0) "h" + level.coerceAtMost(6) else "p"
                 into.append('<').append(tag).append(" style=\"").append(style).append("\">")
-                if (p.list > 0) into.append("• ")
+                if (pap.list > 0) into.append("• ")
                 into.append(inner.ifBlank { "&nbsp;" }).append("</").append(tag).append('>')
             }
 
             for ((cpStart, cpEnd, fcStart, compressed) in pieces) {
                 if (cpStart >= to) break
                 if (cpEnd <= from) continue
-                for (k in maxOf(cpStart, from) until minOf(cpEnd, to)) {
-                    val fcAt = fcStart + (k - cpStart) * if (compressed) 1 else 2
+                for (piece in maxOf(cpStart, from) until minOf(cpEnd, to)) {
+                    val fcAt = fcStart + (piece - cpStart) * if (compressed) 1 else 2
                     val ch = if (compressed) cp1252(word.getOrElse(fcAt) { 0 }.toInt() and 0xFF) else u16(word, fcAt).toChar()
-                    val p = props(fcAt)
-                    base = styles.chp(p.style)
-                    val c = find(chars, fcAt)?.props?.let { styles.chp(it, base, base) } ?: base
+                    val pap = props(fcAt)
+                    base = styles.chp(pap.style)
+                    val chp = find(chars, fcAt)?.props?.let { styles.chp(it, base, base) } ?: base
                     val inField = fields.lastOrNull()
                     when (ch.code) {
                         0x13 -> fields += StringBuilder() to false
@@ -390,7 +390,7 @@ object Doc {
                             val code = inField.first.trim().split(Regex("\\s+")).firstOrNull()?.uppercase()
                             // A page's number is the sheet's; the result Word kept stays hidden with the instruction.
                             if (code == "PAGE" || code == "NUMPAGES") {
-                                open(c)
+                                open(chp)
                                 para.append(if (code == "PAGE") "<span class=\"pn\"></span>" else "<span class=\"np\"></span>")
                             } else {
                                 fields[fields.lastIndex] = inField.first to true
@@ -413,43 +413,43 @@ object Doc {
                         else -> when {
                             // The instruction of a field is not shown, only its result.
                             inField != null && !inField.second -> inField.first.append(ch)
-                            c.vanish && ch != '\r' && ch != '\u0007' -> Unit
+                            chp.vanish && ch != '\r' && ch != '\u0007' -> Unit
                             ch == '\r' -> {
-                                if (!p.table && row == null) endTable()
-                                endParagraph(p, if (p.table) cell else out)
+                                if (!pap.table && row == null) endTable()
+                                endParagraph(pap, if (pap.table) cell else out)
                             }
-                            ch == '\u0007' -> if (p.rowEnd) {
+                            ch == '\u0007' -> if (pap.rowEnd) {
                                 para.setLength(0)
                                 shown = null
-                                row?.let { rows += it to p }
+                                row?.let { rows += it to pap }
                                 row = null
                             } else {
-                                endParagraph(p, cell)
+                                endParagraph(pap, cell)
                                 if (row == null) row = ArrayList()
-                                row?.add(cell.toString())
+                                row.add(cell.toString())
                                 cell = StringBuilder()
                             }
                             ch == '\u000B' -> para.append("<br>")
                             ch == '\u000C' -> {
-                                if (para.isNotEmpty()) endParagraph(p, if (p.table) cell else out)
-                                if (row == null && k !in continuous) {
+                                if (para.isNotEmpty()) endParagraph(pap, if (pap.table) cell else out)
+                                if (row == null && piece !in continuous) {
                                     endTable()
                                     out.append("<hr class=\"pb\">")
                                 }
                             }
-                            ch == '\u0001' -> if (c.picture >= 0 && data != null) picture(data, c.picture)?.let {
+                            ch == '\u0001' -> if (chp.picture >= 0 && data != null) picture(data, chp.picture)?.let {
                                 pictures += it
                                 para.append("<img src=\"/a/pic").append(pictures.size - 1).append("\">")
                             }
                             ch == '\t' -> {
-                                open(c)
+                                open(chp)
                                 para.append('\t')
                             }
                             ch == '\u001E' -> para.append('-')
                             ch.code < 0x20 || ch == '\u001F' -> Unit
                             else -> {
-                                if (row == null && p.table) row = ArrayList()
-                                open(c)
+                                if (row == null && pap.table) row = ArrayList()
+                                open(chp)
                                 para.append(esc(ch.toString()))
                             }
                         }
@@ -492,9 +492,9 @@ object Doc {
                 2 -> {
                     val lcb = u32(table, at + 1)
                     val plc = at + 5
-                    val n = (lcb - 4) / 12
-                    return (0 until n).map { i ->
-                        val fc = u32(table, plc + (n + 1) * 4 + i * 8 + 2)
+                    val count = (lcb - 4) / 12
+                    return (0 until count).map { i ->
+                        val fc = u32(table, plc + (count + 1) * 4 + i * 8 + 2)
                         val compressed = fc and 0x40000000 != 0
                         Piece(u32(table, plc + i * 4), u32(table, plc + (i + 1) * 4), if (compressed) (fc and 0x3FFFFFFF) / 2 else fc, compressed)
                     }
@@ -508,20 +508,20 @@ object Doc {
     // The runs of character or paragraph properties, read from the pages of the bin table.
     private fun runs(word: ByteArray, table: ByteArray, fc: Int, lcb: Int, chpx: Boolean): List<Run> {
         if (lcb <= 4) return emptyList()
-        val n = (lcb - 4) / 8
+        val total = (lcb - 4) / 8
         val out = ArrayList<Run>()
-        for (i in 0 until n) {
-            val page = (u32(table, fc + (n + 1) * 4 + i * 4) and 0x3FFFFF) * 512
+        for (i in 0 until total) {
+            val page = (u32(table, fc + (total + 1) * 4 + i * 4) and 0x3FFFFF) * 512
             if (page + 512 > word.size) continue
             val count = word[page + 511].toInt() and 0xFF
-            for (k in 0 until count) {
-                val from = u32(word, page + k * 4)
-                val to = u32(word, page + (k + 1) * 4)
+            for (index in 0 until count) {
+                val from = u32(word, page + index * 4)
+                val to = u32(word, page + (index + 1) * 4)
                 val props = if (chpx) {
-                    val off = (word[page + (count + 1) * 4 + k].toInt() and 0xFF) * 2
+                    val off = (word[page + (count + 1) * 4 + index].toInt() and 0xFF) * 2
                     if (off == 0) ByteArray(0) else word.copyOfRange(page + off + 1, minOf(page + 512, page + off + 1 + (word[page + off].toInt() and 0xFF)))
                 } else {
-                    val off = (word[page + (count + 1) * 4 + k * 13].toInt() and 0xFF) * 2
+                    val off = (word[page + (count + 1) * 4 + index * 13].toInt() and 0xFF) * 2
                     if (off == 0) {
                         ByteArray(0)
                     } else {
@@ -548,11 +548,11 @@ object Doc {
         var hi = runs.size - 1
         while (lo <= hi) {
             val mid = (lo + hi) ushr 1
-            val r = runs[mid]
+            val run = runs[mid]
             when {
-                fc < r.from -> hi = mid - 1
-                fc >= r.to -> lo = mid + 1
-                else -> return r
+                fc < run.from -> hi = mid - 1
+                fc >= run.to -> lo = mid + 1
+                else -> return run
             }
         }
         return null
@@ -577,16 +577,16 @@ object Doc {
             val base = u16(table, start + 2) ushr 4
             val upxCount = u16(table, start + 4) and 0x000F
             // The name, then the UPXs, each on an even offset from the STD's start.
-            var k = start + cbBase
-            val nameLength = u16(table, k)
-            k += 2 + (nameLength + 1) * 2
+            var pos = start + cbBase
+            val nameLength = u16(table, pos)
+            pos += 2 + (nameLength + 1) * 2
             val upx = ArrayList<ByteArray>()
             repeat(upxCount) {
-                if ((k - start) % 2 != 0) k++
-                if (k + 2 > start + cb) return@repeat
-                val size = u16(table, k)
-                upx += table.copyOfRange(k + 2, minOf(start + cb, k + 2 + size))
-                k += 2 + size
+                if ((pos - start) % 2 != 0) pos++
+                if (pos + 2 > start + cb) return@repeat
+                val size = u16(table, pos)
+                upx += table.copyOfRange(pos + 2, minOf(start + cb, pos + 2 + size))
+                pos += 2 + size
             }
             when (kind) {
                 1 -> Std(base, sti, kind, upx.getOrNull(0)?.takeIf { it.size >= 2 }?.copyOfRange(2, upx[0].size), upx.getOrNull(1))
@@ -613,12 +613,12 @@ object Doc {
             val size = table[at].toInt() and 0xFF
             val ff = (table.getOrElse(at + 1) { 0 }.toInt() shr 4) and 0x07
             val name = StringBuilder()
-            var k = at + 40
-            while (k + 1 < minOf(table.size, at + 1 + size)) {
-                val ch = u16(table, k)
+            var pos = at + 40
+            while (pos + 1 < minOf(table.size, at + 1 + size)) {
+                val ch = u16(table, pos)
                 if (ch == 0) break
                 name.append(ch.toChar())
-                k += 2
+                pos += 2
             }
             out += name.toString() to ff
             at += 1 + size
@@ -632,18 +632,18 @@ object Doc {
     // The sections and their properties, in twentieths of a point.
     private fun sections(word: ByteArray, table: ByteArray, fc: Int, lcb: Int): List<Section> {
         // The table of sections: n + 1 character positions, then n descriptors of 12 bytes.
-        val n = (lcb - 4) / 16
-        if (n < 1 || fc + 4 * (n + 1) + 12 * n > table.size) return emptyList()
-        return (0 until n).map { i ->
+        val count = (lcb - 4) / 16
+        if (count < 1 || fc + 4 * (count + 1) + 12 * count > table.size) return emptyList()
+        return (0 until count).map { i ->
             val end = u32(table, fc + 4 * (i + 1))
-            val sepx = u32(table, fc + 4 * (n + 1) + i * 12 + 2)
-            val a = Paper.A4
-            var width = a.width
-            var height = a.height
-            var top = a.top
-            var right = a.right
-            var bottom = a.bottom
-            var left = a.left
+            val sepx = u32(table, fc + 4 * (count + 1) + i * 12 + 2)
+            val paper = Paper.A4
+            var width = paper.width
+            var height = paper.height
+            var top = paper.top
+            var right = paper.right
+            var bottom = paper.bottom
+            var left = paper.left
             var bkc = 2
             var headerAt = 36f
             var footerAt = 36f
@@ -671,50 +671,50 @@ object Doc {
     }
 
     // sprmTDefTable: the count of cells, their edges, then a TC80 of 20 bytes for each.
-    private fun tableDef(g: ByteArray, at: Int): TableDef? {
-        val count = g.getOrElse(at + 2) { 0 }.toInt() and 0xFF
-        if (count == 0 || at + 3 + (count + 1) * 2 > g.size) return null
-        val edges = IntArray(count + 1) { u16(g, at + 3 + it * 2).toShort().toInt() }
+    private fun tableDef(grpprl: ByteArray, at: Int): TableDef? {
+        val count = grpprl.getOrElse(at + 2) { 0 }.toInt() and 0xFF
+        if (count == 0 || at + 3 + (count + 1) * 2 > grpprl.size) return null
+        val edges = IntArray(count + 1) { u16(grpprl, at + 3 + it * 2).toShort().toInt() }
         val tc = at + 3 + (count + 1) * 2
         val cells = (0 until count).map { i ->
-            val o = tc + i * 20
-            if (o + 20 > g.size) CellDef(0, listOf(null, null, null, null)) else CellDef(u16(g, o), (0 until 4).map { brc80(g, o + 4 + it * 4) })
+            val offset = tc + i * 20
+            if (offset + 20 > grpprl.size) CellDef(0, listOf(null, null, null, null)) else CellDef(u16(grpprl, offset), (0 until 4).map { brc80(grpprl, offset + 4 + it * 4) })
         }
         return TableDef(edges, cells)
     }
 
     // A Brc80: width in eighths of a point, kind (0 none), colour as an index; all ones, or all zeros in a cell's own
     // TC80 as Word 2000 writes it, says nothing.
-    private fun brc80(g: ByteArray, at: Int): Brc? {
-        if (at + 4 > g.size || u32(g, at) == -1 || u32(g, at) == 0) return null
-        val type = g[at + 1].toInt() and 0xFF
+    private fun brc80(grpprl: ByteArray, at: Int): Brc? {
+        if (at + 4 > grpprl.size || u32(grpprl, at) == -1 || u32(grpprl, at) == 0) return null
+        val type = grpprl[at + 1].toInt() and 0xFF
         if (type == 0xFF) return null
-        return Brc((g[at].toInt() and 0xFF) / 8f, ICO.getOrNull(g[at + 2].toInt() and 0xFF) ?: 0, type == 0)
+        return Brc((grpprl[at].toInt() and 0xFF) / 8f, ICO.getOrNull(grpprl[at + 2].toInt() and 0xFF) ?: 0, type == 0)
     }
 
     // A Brc: a colour, then the width in eighths of a point and the kind.
-    private fun brc(g: ByteArray, at: Int): Brc? {
-        if (at + 8 > g.size || u32(g, at + 4) == -1) return null
-        val type = g[at + 5].toInt() and 0xFF
+    private fun brc(grpprl: ByteArray, at: Int): Brc? {
+        if (at + 8 > grpprl.size || u32(grpprl, at + 4) == -1) return null
+        val type = grpprl[at + 5].toInt() and 0xFF
         if (type == 0xFF) return null
-        val auto = g[at + 3].toInt() and 0xFF == 0xFF
-        return Brc((g[at + 4].toInt() and 0xFF) / 8f, if (auto) 0 else rgb(g, at), type == 0)
+        val auto = grpprl[at + 3].toInt() and 0xFF == 0xFF
+        return Brc((grpprl[at + 4].toInt() and 0xFF) / 8f, if (auto) 0 else rgb(grpprl, at), type == 0)
     }
 
     // Whether a change of tab stops adds one that sets text against the right.
-    private fun rightTab(g: ByteArray, at: Int, close: Boolean): Boolean {
-        var k = at + 1
-        val del = g.getOrElse(k) { 0 }.toInt() and 0xFF
+    private fun rightTab(grpprl: ByteArray, at: Int, close: Boolean): Boolean {
+        var pos = at + 1
+        val del = grpprl.getOrElse(pos) { 0 }.toInt() and 0xFF
         // sprmPChgTabs gives a tolerance for each stop it deletes.
-        k += 1 + del * if (close) 4 else 2
-        if (k >= g.size) return false
-        val add = g[k].toInt() and 0xFF
-        val kinds = k + 1 + add * 2
-        return (0 until add).any { (g.getOrElse(kinds + it) { 0 }.toInt() and 0x07) == 2 }
+        pos += 1 + del * if (close) 4 else 2
+        if (pos >= grpprl.size) return false
+        val add = grpprl[pos].toInt() and 0xFF
+        val kinds = pos + 1 + add * 2
+        return (0 until add).any { (grpprl.getOrElse(kinds + it) { 0 }.toInt() and 0x07) == 2 }
     }
 
-    private fun rgb(g: ByteArray, at: Int): Int =
-        (g.getOrElse(at) { 0 }.toInt() and 0xFF shl 16) or (g.getOrElse(at + 1) { 0 }.toInt() and 0xFF shl 8) or (g.getOrElse(at + 2) { 0 }.toInt() and 0xFF)
+    private fun rgb(grpprl: ByteArray, at: Int): Int =
+        (grpprl.getOrElse(at) { 0 }.toInt() and 0xFF shl 16) or (grpprl.getOrElse(at + 1) { 0 }.toInt() and 0xFF shl 8) or (grpprl.getOrElse(at + 2) { 0 }.toInt() and 0xFF)
 
     // The sixteen colours a run or a line may name by number; 0 is automatic.
     private val ICO = listOf(
@@ -744,17 +744,17 @@ object Doc {
         if (at < 0 || at + 6 > data.size) return null
         val lcb = u32(data, at)
         val end = minOf(data.size, at + lcb)
-        var k = at + u16(data, at + 4)
-        while (k < end - 8) {
-            val b = data[k].toInt() and 0xFF
-            if (b == 0x89 && data[k + 1] == 'P'.code.toByte() && data[k + 2] == 'N'.code.toByte() && data[k + 3] == 'G'.code.toByte()) return data.copyOfRange(k, end)
-            if (b == 0xFF && (data[k + 1].toInt() and 0xFF) == 0xD8 && (data[k + 2].toInt() and 0xFF) == 0xFF) return data.copyOfRange(k, end)
-            k++
+        var pos = at + u16(data, at + 4)
+        while (pos < end - 8) {
+            val byte = data[pos].toInt() and 0xFF
+            if (byte == 0x89 && data[pos + 1] == 'P'.code.toByte() && data[pos + 2] == 'N'.code.toByte() && data[pos + 3] == 'G'.code.toByte()) return data.copyOfRange(pos, end)
+            if (byte == 0xFF && (data[pos + 1].toInt() and 0xFF) == 0xD8 && (data[pos + 2].toInt() and 0xFF) == 0xFF) return data.copyOfRange(pos, end)
+            pos++
         }
         return null
     }
 
     private val high = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ"
 
-    private fun cp1252(b: Int): Char = if (b in 0x80..0x9F) high[b - 0x80] else b.toChar()
+    private fun cp1252(byte: Int): Char = if (byte in 0x80..0x9F) high[byte - 0x80] else byte.toChar()
 }

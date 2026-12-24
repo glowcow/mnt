@@ -58,16 +58,16 @@ class FolderDoc(
             val bytes = java.io.ByteArrayOutputStream()
             var i = 0
             while (i < path.length) {
-                val c = path[i]
-                if (c == '%' && i + 2 < path.length) {
-                    val v = path.substring(i + 1, i + 3).toIntOrNull(16)
-                    if (v != null) {
-                        bytes.write(v)
+                val char = path[i]
+                if (char == '%' && i + 2 < path.length) {
+                    val value = path.substring(i + 1, i + 3).toIntOrNull(16)
+                    if (value != null) {
+                        bytes.write(value)
                         i += 3
                         continue
                     }
                 }
-                bytes.write(c.toString().toByteArray())
+                bytes.write(char.toString().toByteArray())
                 i++
             }
             return bytes.toString("UTF-8")

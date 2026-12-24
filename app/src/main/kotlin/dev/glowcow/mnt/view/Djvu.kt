@@ -25,8 +25,9 @@ class Djvu private constructor(private var handle: Long) : Closeable {
     @Synchronized
     fun render(page: Int, width: Int): Bitmap? {
         val size = size(page) ?: return null
-        val height = (size[1].toLong() * width / size[0].coerceAtLeast(1)).toInt().coerceAtLeast(1)
-        val bitmap = createBitmap(width, height)
+        val height = (size[1].toLong() * width / size[0].coerceAtLeast(1)).coerceAtLeast(1)
+        if (height * width > MAX_PIXELS) return null
+        val bitmap = createBitmap(width, height.toInt())
         bitmap.eraseColor(Color.WHITE)
         if (!render(handle, page, bitmap)) bitmap.eraseColor(Color.WHITE)
         return bitmap
@@ -49,6 +50,8 @@ class Djvu private constructor(private var handle: Long) : Closeable {
     }
 
     companion object {
+        private const val MAX_PIXELS = 64_000_000L
+
         init {
             System.loadLibrary("mntdjvu")
         }
@@ -81,14 +84,14 @@ class DjvuDoc(file: File, private val width: Int) : WebDoc() {
 
     override fun serve(path: String, look: Look): Served? = when {
         path == "/doc/0" -> Served("text/html", page(look).byteInputStream())
-        path.startsWith("/p/") -> path.removePrefix("/p/").substringBefore('.').toIntOrNull()?.let { n ->
-            val bitmap = djvu.render(n, width) ?: return null
+        path.startsWith("/p/") -> path.removePrefix("/p/").substringBefore('.').toIntOrNull()?.let { number ->
+            val bitmap = djvu.render(number, width) ?: return null
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
             bitmap.recycle()
             Served("image/jpeg", out.toByteArray().inputStream())
         }
-        path.startsWith("/t/") -> path.removePrefix("/t/").toIntOrNull()?.let { n -> Served("text/html", words(n).byteInputStream()) }
+        path.startsWith("/t/") -> path.removePrefix("/t/").toIntOrNull()?.let { number -> Served("text/html", words(number).byteInputStream()) }
         else -> null
     }
 
@@ -107,8 +110,8 @@ class DjvuDoc(file: File, private val width: Int) : WebDoc() {
 
     private fun page(look: Look): String {
         val body = buildString {
-            sizes.forEachIndexed { i, s ->
-                append("<div class=\"pg\" style=\"aspect-ratio:").append(s[0]).append('/').append(s[1]).append("\">")
+            sizes.forEachIndexed { i, size ->
+                append("<div class=\"pg\" style=\"aspect-ratio:").append(size[0]).append('/').append(size[1]).append("\">")
                 append("<img loading=\"lazy\" src=\"/p/").append(i).append(".jpg\" alt=\"\"><div class=\"tx\" data-p=\"").append(i).append("\"></div></div>")
             }
         }

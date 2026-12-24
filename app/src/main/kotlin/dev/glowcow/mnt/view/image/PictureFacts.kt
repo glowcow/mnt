@@ -52,14 +52,14 @@ class PictureFacts(
     companion object {
         /** Reads [file], the picture at [node], with [picture] once it is decoded. Blocking. */
         fun read(file: File, node: Node, picture: Picture?): PictureFacts {
-            val exif = runCatching { ExifInterface(file) }.getOrNull()
+            val exif = runCatching { Heif.exif(file) ?: ExifInterface(file) }.getOrNull()
             fun text(tag: String) = exif?.getAttribute(tag)?.trim()?.trimEnd('\u0000')?.takeIf { it.isNotEmpty() }
             fun number(tag: String) = exif?.getAttributeDouble(tag, Double.NaN)?.takeIf { !it.isNaN() && it > 0 }
             fun whole(tag: String) = exif?.getAttributeInt(tag, -1)?.takeIf { it >= 0 }
             // A RAW file says what EXIF's reader cannot read of it (CR3) through LibRaw.
             val numbers = DoubleArray(10) { Double.NaN }
             val raw = if (Pictures.of(file.name) == Reader.RAW) runCatching { NativePictures.rawFacts(file.path, numbers) }.getOrNull() else null
-            fun rawText(i: Int) = raw?.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() }
+            fun rawText(i: Int) = raw?.getOrNull(i)?.decodeToString()?.trim()?.takeIf { it.isNotEmpty() }
             fun rawNumber(i: Int) = numbers[i].takeIf { raw != null && !it.isNaN() && it > 0 }
             val make = text(ExifInterface.TAG_MAKE) ?: rawText(0)
             val model = text(ExifInterface.TAG_MODEL) ?: rawText(1)
@@ -106,13 +106,13 @@ class PictureFacts(
             )
         }
 
-        private fun format(name: String): String = when (val e = Paths.extension(name)) {
+        private fun format(name: String): String = when (val extension = Paths.extension(name)) {
             "jpg", "jpeg", "jpe", "jfif" -> "JPEG"
             "heic", "heif", "hif" -> "HEIF"
             "tif", "tiff" -> "TIFF"
             "jxl" -> "JPEG XL"
             "apng" -> "PNG"
-            else -> e.uppercase()
+            else -> extension.uppercase()
         }
 
         private fun colour(space: ColorSpace): String = when (space) {
@@ -142,7 +142,7 @@ class PictureFacts(
         private val TAG_NAMES: List<Pair<String, String>> by lazy {
             ExifInterface::class.java.fields
                 .filter { it.name.startsWith("TAG_") && it.type == String::class.java }
-                .mapNotNull { f -> (f.get(null) as? String)?.let { it to it } }
+                .mapNotNull { field -> (field.get(null) as? String)?.let { it to it } }
                 .distinctBy { it.second }
                 .sortedBy { it.first }
         }

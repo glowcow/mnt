@@ -20,6 +20,7 @@ import com.hierynomus.security.SecurityProvider
 import com.hierynomus.security.bc.BCSecurityProvider
 import com.hierynomus.security.jce.JceSecurityProvider
 import com.hierynomus.smbj.SMBClient
+import com.hierynomus.smbj.common.SMBRuntimeException
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.auth.NtlmAuthenticator
@@ -42,7 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 
 /** A share of an SMB 2 or 3 server — Windows, Samba, a NAS. */
-class SmbStore(private val c: Connection) : RemoteStore() {
+class SmbStore(private val place: Connection) : RemoteStore() {
     private var client: SMBClient? = null
     private var connection: SmbConnection? = null
     private var share: DiskShare? = null
@@ -74,14 +75,14 @@ class SmbStore(private val c: Connection) : RemoteStore() {
         val opened = SMBClient(config)
         client = opened
         // A name written as DOMAIN\user tells the domain too; no name at all comes in as a guest.
-        val auth = if (c.user.isBlank()) {
+        val auth = if (place.user.isBlank()) {
             AuthenticationContext.guest()
         } else {
-            AuthenticationContext(c.user.substringAfter('\\'), c.password.toCharArray(), c.user.substringBefore('\\', "").ifEmpty { null })
+            AuthenticationContext(place.user.substringAfter('\\'), place.password.toCharArray(), place.user.substringBefore('\\', "").ifEmpty { null })
         }
-        val link = opened.connect(c.host.trim(), c.port.takeIf { it > 0 } ?: c.protocol.port)
+        val link = opened.connect(place.host.trim(), place.port.takeIf { it > 0 } ?: place.protocol.port)
         connection = link
-        val disk = link.authenticate(auth).connectShare(c.share.trim('/', '\\')) as? DiskShare ?: throw IOException("Not a share of files")
+        val disk = link.authenticate(auth).connectShare(place.share.trim('/', '\\')) as? DiskShare ?: throw IOException("Not a share of files")
         usedAt = now
         return disk.also { share = it }
     }
@@ -104,17 +105,24 @@ class SmbStore(private val c: Connection) : RemoteStore() {
     // the first after a long sleep often finds the network not yet awake. What the server refused is not asked again.
     private fun <T> again(work: (DiskShare) -> T): T = try {
         work(share())
-    } catch (e: Exception) {
-        if (e is SMBApiException || !broken(e)) throw e
+    } catch (error: Exception) {
+        if (error is SMBApiException || !broken(error)) throw error
         close()
         work(share())
     }
 
-    private fun broken(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any {
+    private fun broken(error: Throwable): Boolean = generateSequence(error) { it.cause }.take(8).any {
         it is TransportException || it is SocketException || it is SocketTimeoutException || it is TimeoutException
     }
 
-    override fun listing(path: String): List<Node> = again { it.list(inner(path)) }.filter { it.fileName != "." && it.fileName != ".." }.map {
+    // What smbj throws unchecked, a refusal of the server above all, comes out as the error of a file that callers expect.
+    private inline fun <T> told(work: () -> T): T = try {
+        work()
+    } catch (error: SMBRuntimeException) {
+        throw IOException(error.message, error)
+    }
+
+    override fun listing(path: String): List<Node> = told { again { it.list(inner(path)) } }.filter { it.fileName != "." && it.fileName != ".." }.map {
         val folder = EnumWithValue.EnumUtils.isSet(it.fileAttributes, FileAttributes.FILE_ATTRIBUTE_DIRECTORY)
         Node(child(path, it.fileName), it.fileName, folder, if (folder) 0 else it.endOfFile, it.lastWriteTime.toEpochMillis())
     }
@@ -123,35 +131,46 @@ class SmbStore(private val c: Connection) : RemoteStore() {
         val known = again { it.getFileInformation(inner(path)) }
         val folder = known.standardInformation.isDirectory
         Node(path, name(path), folder, if (folder) 0 else known.standardInformation.endOfFile, known.basicInformation.lastWriteTime.toEpochMillis())
-    } catch (e: SMBApiException) {
-        if (e.status == NtStatus.STATUS_OBJECT_NAME_NOT_FOUND || e.status == NtStatus.STATUS_OBJECT_PATH_NOT_FOUND) null else throw e
+    } catch (error: SMBApiException) {
+        if (error.status == NtStatus.STATUS_OBJECT_NAME_NOT_FOUND || error.status == NtStatus.STATUS_OBJECT_PATH_NOT_FOUND) null else throw IOException(error.message, error)
+    } catch (error: SMBRuntimeException) {
+        throw IOException(error.message, error)
     }
 
-    override fun makeFolder(path: String) = share().mkdir(inner(path))
+    override fun makeFolder(path: String) = told { share().mkdir(inner(path)) }
 
     override fun move(from: String, to: String) {
         val folder = node(from)?.directory ?: throw IOException("No such file")
-        share().open(inner(from), setOf(AccessMask.DELETE, AccessMask.FILE_READ_ATTRIBUTES), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null)
-            // A file takes the place of one that is there; a folder does not.
-            .use { it.rename(inner(to), !folder) }
+        told {
+            share().open(inner(from), setOf(AccessMask.DELETE, AccessMask.FILE_READ_ATTRIBUTES), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null)
+                // A file takes the place of one that is there; a folder does not.
+                .use { it.rename(inner(to), !folder) }
+        }
     }
 
     override fun delete(path: String) {
-        if (node(path)?.directory == true) share().rmdir(inner(path), false) else share().rm(inner(path))
+        val folder = node(path)?.directory == true
+        told { if (folder) share().rmdir(inner(path), false) else share().rm(inner(path)) }
     }
 
     override fun touch(path: String, time: Long) {
         val keep = FileBasicInformation.DONT_SET
-        share().setFileInformation(inner(path), FileBasicInformation(keep, keep, FileTime.ofEpochMillis(time), keep, 0))
+        told { share().setFileInformation(inner(path), FileBasicInformation(keep, keep, FileTime.ofEpochMillis(time), keep, 0)) }
     }
 
-    override fun input(path: String, offset: Long): InputStream {
+    override fun input(path: String, offset: Long): InputStream = told {
         val file = again { it.openFile(inner(path), setOf(AccessMask.GENERIC_READ), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null) }
-        return Ahead(file, offset, file.getFileInformation(FileStandardInformation::class.java).endOfFile)
+        val end = try {
+            file.getFileInformation(FileStandardInformation::class.java).endOfFile
+        } catch (error: SMBRuntimeException) {
+            runCatching { file.close() }
+            throw error
+        }
+        Ahead(file, offset, end)
     }
 
-    override fun output(path: String, size: Long): OutputStream {
-        return Behind(share().openFile(inner(path), setOf(AccessMask.GENERIC_WRITE), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OVERWRITE_IF, null))
+    override fun output(path: String, size: Long): OutputStream = told {
+        Behind(share().openFile(inner(path), setOf(AccessMask.GENERIC_WRITE), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OVERWRITE_IF, null))
     }
 
     // The server names a path with backslashes and from the share's root, which is the empty one.
@@ -179,13 +198,13 @@ class SmbStore(private val c: Connection) : RemoteStore() {
 
         override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xFF }
 
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
+        override fun read(buffer: ByteArray, off: Int, len: Int): Int {
             if (len == 0) return 0
             if (at == size && !turn()) return -1
-            val n = min(len, size - at)
-            System.arraycopy(piece!!, at, b, off, n)
-            at += n
-            return n
+            val count = min(len, size - at)
+            System.arraycopy(piece!!, at, buffer, off, count)
+            at += count
+            return count
         }
 
         // Takes the next piece in the file's order and asks for those after it; false at the end of the file.
@@ -201,8 +220,8 @@ class SmbStore(private val c: Connection) : RemoteStore() {
             val bytes = pieces.removeFirst()
             size = try {
                 first.get()
-            } catch (e: ExecutionException) {
-                throw IOException(e.cause?.message, e.cause)
+            } catch (error: ExecutionException) {
+                throw IOException(error.cause?.message, error.cause)
             }
             // A piece that came short is where the file ends now, whatever was asked past it.
             if (size < bytes.size || size == 0) over = true
@@ -223,9 +242,9 @@ class SmbStore(private val c: Connection) : RemoteStore() {
                     var got = 0
                     // The server may answer with less than was asked when it is short of credits.
                     while (got < want) {
-                        val n = file.read(bytes, from + got, got, want - got)
-                        if (n <= 0) break
-                        got += n
+                        val count = file.read(bytes, from + got, got, want - got)
+                        if (count <= 0) break
+                        got += count
                     }
                     usedAt = SystemClock.elapsedRealtime()
                     got
@@ -244,21 +263,21 @@ class SmbStore(private val c: Connection) : RemoteStore() {
     }
 
     /** Writes a file by pieces sent one after another, without waiting for the answer to each. */
-    private class Behind(private val file: File) : OutputStream() {
+    private inner class Behind(private val file: File) : OutputStream() {
         private val sent = ArrayDeque<Pair<Future<Long>, Int>>()
         private val bytes = ByteArray(PIECE)
         private var held = 0
         private var at = 0L
 
-        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+        override fun write(byte: Int) = write(byteArrayOf(byte.toByte()), 0, 1)
 
-        override fun write(b: ByteArray, off: Int, len: Int) {
+        override fun write(buffer: ByteArray, off: Int, len: Int) {
             var from = off
             while (from < off + len) {
-                val n = min(off + len - from, PIECE - held)
-                System.arraycopy(b, from, bytes, held, n)
-                held += n
-                from += n
+                val count = min(off + len - from, PIECE - held)
+                System.arraycopy(buffer, from, bytes, held, count)
+                held += count
+                from += count
                 if (held == PIECE) send()
             }
         }
@@ -267,7 +286,7 @@ class SmbStore(private val c: Connection) : RemoteStore() {
         private fun send() {
             if (held == 0) return
             if (sent.size >= AHEAD) settle()
-            sent += file.writeAsync(bytes, at, 0, held) to held
+            sent += told { file.writeAsync(bytes, at, 0, held) } to held
             at += held
             held = 0
         }
@@ -276,8 +295,8 @@ class SmbStore(private val c: Connection) : RemoteStore() {
             val (answer, size) = sent.removeFirst()
             val written = try {
                 answer.get()
-            } catch (e: ExecutionException) {
-                throw IOException(e.cause?.message, e.cause)
+            } catch (error: ExecutionException) {
+                throw IOException(error.cause?.message, error.cause)
             }
             if (written != size.toLong()) throw IOException("The server took $written bytes of $size")
         }
@@ -287,7 +306,7 @@ class SmbStore(private val c: Connection) : RemoteStore() {
                 send()
                 while (sent.isNotEmpty()) settle()
             } finally {
-                file.close()
+                told { file.close() }
             }
         }
     }

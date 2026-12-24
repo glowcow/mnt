@@ -149,59 +149,59 @@ class SettingsStore(private val context: Context) {
     private val wavesKey = booleanPreferencesKey("waves")
     private val videoKey = stringPreferencesKey("video")
 
-    val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
+    val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
-            theme = p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
-            palette = p[paletteKey]?.let { runCatching { Palette.valueOf(it) }.getOrNull() } ?: Palette.CLASSIC,
-            appUpdate = p[appUpdateKey] ?: false,
-            showHidden = p[showHiddenKey] ?: false,
-            binExternal = p[binExternalKey] ?: false,
-            sortBy = p[sortByKey]?.let { runCatching { SortBy.valueOf(it) }.getOrNull() } ?: SortBy.NAME,
-            sortDescending = p[sortDescendingKey] ?: false,
-            pinned = p[pinnedKey].list(),
-            searches = p[searchesKey].list(),
-            hiddenPlaces = p[hiddenPlacesKey].orEmpty(),
-            codeLight = p[codeLightKey].scheme() ?: CodeScheme.defaultLight,
-            codeDark = p[codeDarkKey].scheme() ?: CodeScheme.defaultDark,
-            wrapLines = p[wrapLinesKey] ?: true,
-            lineNumbers = p[lineNumbersKey] ?: true,
-            linksInApp = p[linksInAppKey] ?: true,
-            pages = p[pagesKey] ?: true,
-            ultraHdr = p[ultraHdrKey] ?: true,
-            thumbnails = p[thumbnailsKey] ?: true,
-            thumbnailsFar = p[thumbnailsFarKey] ?: true,
-            thumbnailsVideo = p[thumbnailsVideoKey] ?: true,
-            photoMap = p[photoMapKey] ?: false,
-            waves = p[wavesKey] ?: false,
-            video = p[videoKey]?.let { runCatching { lenient.decodeFromString<VideoSettings>(it) }.getOrNull() } ?: VideoSettings(),
+            theme = prefs[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
+            palette = prefs[paletteKey]?.let { runCatching { Palette.valueOf(it) }.getOrNull() } ?: Palette.CLASSIC,
+            appUpdate = prefs[appUpdateKey] ?: false,
+            showHidden = prefs[showHiddenKey] ?: false,
+            binExternal = prefs[binExternalKey] ?: false,
+            sortBy = prefs[sortByKey]?.let { runCatching { SortBy.valueOf(it) }.getOrNull() } ?: SortBy.NAME,
+            sortDescending = prefs[sortDescendingKey] ?: false,
+            pinned = prefs[pinnedKey].list(),
+            searches = prefs[searchesKey].list(),
+            hiddenPlaces = prefs[hiddenPlacesKey].orEmpty(),
+            codeLight = prefs[codeLightKey].scheme() ?: CodeScheme.defaultLight,
+            codeDark = prefs[codeDarkKey].scheme() ?: CodeScheme.defaultDark,
+            wrapLines = prefs[wrapLinesKey] ?: true,
+            lineNumbers = prefs[lineNumbersKey] ?: true,
+            linksInApp = prefs[linksInAppKey] ?: true,
+            pages = prefs[pagesKey] ?: true,
+            ultraHdr = prefs[ultraHdrKey] ?: true,
+            thumbnails = prefs[thumbnailsKey] ?: true,
+            thumbnailsFar = prefs[thumbnailsFarKey] ?: true,
+            thumbnailsVideo = prefs[thumbnailsVideoKey] ?: true,
+            photoMap = prefs[photoMapKey] ?: false,
+            waves = prefs[wavesKey] ?: false,
+            video = prefs[videoKey]?.let { runCatching { lenient.decodeFromString<VideoSettings>(it) }.getOrNull() } ?: VideoSettings(),
         )
     }
 
     /** Replaces every setting at once, as when a backup is restored over what is here. */
-    suspend fun restore(s: AppSettings) = context.dataStore.edit {
-        it[themeKey] = s.theme.name
-        it[paletteKey] = s.palette.name
-        it[appUpdateKey] = s.appUpdate
-        it[showHiddenKey] = s.showHidden
-        it[binExternalKey] = s.binExternal
-        it[sortByKey] = s.sortBy.name
-        it[sortDescendingKey] = s.sortDescending
-        it[pinnedKey] = Json.encodeToString(s.pinned)
-        it[hiddenPlacesKey] = s.hiddenPlaces
-        it[searchesKey] = Json.encodeToString(s.searches.take(SEARCHES_KEPT))
-        it[codeLightKey] = s.codeLight.name
-        it[codeDarkKey] = s.codeDark.name
-        it[wrapLinesKey] = s.wrapLines
-        it[lineNumbersKey] = s.lineNumbers
-        it[linksInAppKey] = s.linksInApp
-        it[pagesKey] = s.pages
-        it[ultraHdrKey] = s.ultraHdr
-        it[thumbnailsKey] = s.thumbnails
-        it[thumbnailsFarKey] = s.thumbnailsFar
-        it[thumbnailsVideoKey] = s.thumbnailsVideo
-        it[photoMapKey] = s.photoMap
-        it[wavesKey] = s.waves
-        it[videoKey] = lenient.encodeToString(s.video)
+    suspend fun restore(restored: AppSettings) = context.dataStore.edit {
+        it[themeKey] = restored.theme.name
+        it[paletteKey] = restored.palette.name
+        it[appUpdateKey] = restored.appUpdate
+        it[showHiddenKey] = restored.showHidden
+        it[binExternalKey] = restored.binExternal
+        it[sortByKey] = restored.sortBy.name
+        it[sortDescendingKey] = restored.sortDescending
+        it[pinnedKey] = Json.encodeToString(restored.pinned)
+        it[hiddenPlacesKey] = restored.hiddenPlaces
+        it[searchesKey] = Json.encodeToString(restored.searches.take(SEARCHES_KEPT))
+        it[codeLightKey] = restored.codeLight.name
+        it[codeDarkKey] = restored.codeDark.name
+        it[wrapLinesKey] = restored.wrapLines
+        it[lineNumbersKey] = restored.lineNumbers
+        it[linksInAppKey] = restored.linksInApp
+        it[pagesKey] = restored.pages
+        it[ultraHdrKey] = restored.ultraHdr
+        it[thumbnailsKey] = restored.thumbnails
+        it[thumbnailsFarKey] = restored.thumbnailsFar
+        it[thumbnailsVideoKey] = restored.thumbnailsVideo
+        it[photoMapKey] = restored.photoMap
+        it[wavesKey] = restored.waves
+        it[videoKey] = lenient.encodeToString(restored.video)
     }
 
     /** Adds pinned folders and searches to the ones kept, those already here staying where they are. */

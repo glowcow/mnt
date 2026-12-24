@@ -53,7 +53,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun VolumePanel(playback: Playback) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val renderer = LocalContext.current.container.casting.target
     var shown by remember { mutableStateOf(false) }
     var held by remember { mutableStateOf(false) }
@@ -81,15 +81,15 @@ fun VolumePanel(playback: Playback) {
                     .fillMaxWidth()
                     .shadow(12.dp, PANEL, ambientColor = SHADE, spotColor = SHADE)
                     .clip(PANEL)
-                    .background(c.group)
+                    .background(colors.group)
                     .solid()
                     .padding(horizontal = 24.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(renderer?.title.orEmpty(), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.player_volume, playback.volume), color = c.muted, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
+                Text(renderer?.title.orEmpty(), color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.player_volume, playback.volume), color = colors.muted, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(MntIcons.Volume, null, tint = c.text, modifier = Modifier.size(24.dp))
+                    Icon(MntIcons.Volume, null, tint = colors.text, modifier = Modifier.size(24.dp))
                     Slider(
                         value = playback.volume.toFloat(),
                         onValueChange = {
@@ -98,7 +98,7 @@ fun VolumePanel(playback: Playback) {
                         },
                         onValueChangeFinished = { held = false },
                         valueRange = 0f..playback.volumeMax.coerceAtLeast(1).toFloat(),
-                        colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.accent.copy(alpha = 0.24f)),
+                        colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent, inactiveTrackColor = colors.accent.copy(alpha = 0.24f)),
                         modifier = Modifier.weight(1f),
                     )
                 }

@@ -2,6 +2,7 @@ package dev.glowcow.mnt.net
 
 import dev.glowcow.mnt.files.Node
 import org.w3c.dom.Element
+import org.xml.sax.SAXException
 import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.IOException
@@ -23,15 +24,15 @@ import javax.xml.parsers.DocumentBuilderFactory
  * signed the version 4 way. A folder is what the keys under `name/` make, kept by an empty object
  * of that very key when it holds nothing.
  */
-class S3Store(private val c: Connection) : RemoteStore() {
-    private val region = c.region.trim().ifEmpty { "us-east-1" }
-    private val bucket = c.share.trim('/')
+class S3Store(private val connection: Connection) : RemoteStore() {
+    private val region = connection.region.trim().ifEmpty { "us-east-1" }
+    private val bucket = connection.share.trim('/')
 
     // With no server named it is Amazon's own, in the region.
-    private val base: String = c.host.trim().let { host ->
+    private val base: String = connection.host.trim().let { host ->
         if (host.isEmpty()) return@let "https://s3.$region.amazonaws.com"
-        val standard = if (c.secure) 443 else 80
-        (if (c.secure) "https" else "http") + "://" + host + (c.port.takeIf { it > 0 && it != standard }?.let { ":$it" } ?: "")
+        val standard = if (connection.secure) 443 else 80
+        (if (connection.secure) "https" else "http") + "://" + host + (connection.port.takeIf { it > 0 && it != standard }?.let { ":$it" } ?: "")
     }
 
     private class Answer(val code: Int, val headers: (String) -> String?, val body: ByteArray)
@@ -71,21 +72,60 @@ class S3Store(private val c: Connection) : RemoteStore() {
 
     override fun move(from: String, to: String) {
         val source = node(from) ?: throw IOException("No such file")
-        if (!source.directory) return carry(key(from), key(to))
-        val keys = ArrayList<String>()
-        pages(key(from) + "/", null) { page -> page.all("Contents").forEach { keys += it.text("Key") } }
-        for (key in keys) carry(key, key(to) + key.removePrefix(key(from)))
+        if (!source.directory) return carry(key(from), key(to), source.size)
+        val keys = ArrayList<Pair<String, Long>>()
+        pages(key(from) + "/", null) { page -> page.all("Contents").forEach { keys += it.text("Key") to (it.text("Size").toLongOrNull() ?: 0) } }
+        for ((key, size) in keys) carry(key, key(to) + key.removePrefix(key(from)), size)
     }
 
-    private fun carry(from: String, to: String) {
+    private fun carry(from: String, to: String, size: Long) {
         // The object that keeps a folder is made anew: not every server copies one.
         if (from.endsWith('/')) {
             check(send("PUT", to, body = ByteArray(0)))
             check(send("DELETE", from))
             return
         }
-        check(send("PUT", to, headers = mapOf("x-amz-copy-source" to "/$bucket/${encode(from, slash = false)}"), body = ByteArray(0)))
+        val source = "/$bucket/${encode(from, slash = false)}"
+        if (size > COPY_WHOLE) {
+            copyParts(source, to, size)
+        } else {
+            copied(send("PUT", to, headers = mapOf("x-amz-copy-source" to source), body = ByteArray(0)))
+        }
         check(send("DELETE", from))
+    }
+
+    // The server copies no object larger than 5 GB in one piece.
+    private fun copyParts(source: String, to: String, size: Long) {
+        val upload = begin(to)
+        try {
+            val tags = (0 until (size + COPY_PART - 1) / COPY_PART).map { index ->
+                val first = index * COPY_PART
+                val last = minOf(first + COPY_PART, size) - 1
+                val part = send(
+                    "PUT",
+                    to,
+                    query = mapOf("partNumber" to (index + 1).toString(), "uploadId" to upload),
+                    headers = mapOf("x-amz-copy-source" to source, "x-amz-copy-source-range" to "bytes=$first-$last"),
+                    body = ByteArray(0),
+                )
+                copied(part).text("ETag").ifEmpty { throw IOException("No ETag") }
+            }
+            complete(to, upload, tags)
+        } catch (error: IOException) {
+            runCatching { send("DELETE", to, query = mapOf("uploadId" to upload)) }
+            throw error
+        }
+    }
+
+    // A failed copy may come with the code of a success: the answer itself tells.
+    private fun copied(answer: Answer): Element = check(answer).xml().also { if (it.tagName == "Error") fail(answer) }
+
+    private fun begin(key: String): String =
+        check(send("POST", key, query = mapOf("uploads" to ""), body = ByteArray(0))).xml().text("UploadId")
+
+    private fun complete(key: String, upload: String, tags: List<String>) {
+        val parts = tags.mapIndexed { index, tag -> "<Part><PartNumber>${index + 1}</PartNumber><ETag>$tag</ETag></Part>" }.joinToString("")
+        copied(send("POST", key, query = mapOf("uploadId" to upload), body = "<CompleteMultipartUpload>$parts</CompleteMultipartUpload>".toByteArray()))
     }
 
     override fun delete(path: String) {
@@ -113,23 +153,23 @@ class S3Store(private val c: Connection) : RemoteStore() {
         private val tags = ArrayList<String>()
         private var closed = false
 
-        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+        override fun write(byte: Int) = write(byteArrayOf(byte.toByte()), 0, 1)
 
-        override fun write(b: ByteArray, off: Int, len: Int) {
+        override fun write(buffer: ByteArray, off: Int, len: Int) {
             var from = off
             var left = len
             while (left > 0) {
                 if (filled == PART) flushPart()
-                val n = minOf(left, PART - filled)
-                System.arraycopy(b, from, part, filled, n)
-                filled += n
-                from += n
-                left -= n
+                val count = minOf(left, PART - filled)
+                System.arraycopy(buffer, from, part, filled, count)
+                filled += count
+                from += count
+                left -= count
             }
         }
 
         private fun flushPart() {
-            val upload = id ?: check(send("POST", key, query = mapOf("uploads" to ""), body = ByteArray(0))).xml().text("UploadId").also { id = it }
+            val upload = id ?: begin(key).also { id = it }
             val sent = check(send("PUT", key, query = mapOf("partNumber" to (tags.size + 1).toString(), "uploadId" to upload), body = part.copyOf(filled)))
             tags += sent.headers("ETag") ?: throw IOException("No ETag")
             filled = 0
@@ -145,13 +185,10 @@ class S3Store(private val c: Connection) : RemoteStore() {
             }
             try {
                 if (filled > 0) flushPart()
-                val parts = tags.mapIndexed { i, tag -> "<Part><PartNumber>${i + 1}</PartNumber><ETag>$tag</ETag></Part>" }.joinToString("")
-                val done = check(send("POST", key, query = mapOf("uploadId" to upload), body = "<CompleteMultipartUpload>$parts</CompleteMultipartUpload>".toByteArray()))
-                // A failure here may come with the code of a success.
-                if (done.xml().tagName == "Error") fail(done)
-            } catch (e: IOException) {
+                complete(key, upload, tags)
+            } catch (error: IOException) {
                 runCatching { send("DELETE", key, query = mapOf("uploadId" to upload)) }
-                throw e
+                throw error
             }
         }
     }
@@ -209,14 +246,14 @@ class S3Store(private val c: Connection) : RemoteStore() {
         val request = listOf(method, uri, asked, signed.entries.joinToString("") { "${it.key}:${it.value}\n" }, names, hash).joinToString("\n")
         val scope = "$day/$region/s3/aws4_request"
         val toSign = listOf("AWS4-HMAC-SHA256", stamp, scope, hex(sha256(request.toByteArray()))).joinToString("\n")
-        val signing = listOf(day, region, "s3", "aws4_request").fold(("AWS4" + c.password).toByteArray()) { secret, text -> hmac(secret, text) }
+        val signing = listOf(day, region, "s3", "aws4_request").fold(("AWS4" + connection.password).toByteArray()) { secret, text -> hmac(secret, text) }
         val http = url.openConnection() as HttpURLConnection
         http.requestMethod = method
         http.connectTimeout = TIMEOUT_MS
         http.readTimeout = TIMEOUT_MS
         signed.filterKeys { it != "host" }.forEach { (name, value) -> http.setRequestProperty(name, value) }
         headers.filterKeys { !it.startsWith("x-amz-") }.forEach { (name, value) -> http.setRequestProperty(name, value) }
-        http.setRequestProperty("Authorization", "AWS4-HMAC-SHA256 Credential=${c.user.trim()}/$scope, SignedHeaders=$names, Signature=${hex(hmac(signing, toSign))}")
+        http.setRequestProperty("Authorization", "AWS4-HMAC-SHA256 Credential=${connection.user.trim()}/$scope, SignedHeaders=$names, Signature=${hex(hmac(signing, toSign))}")
         if (body != null) {
             http.doOutput = true
             http.setFixedLengthStreamingMode(body.size)
@@ -225,7 +262,11 @@ class S3Store(private val c: Connection) : RemoteStore() {
         return http
     }
 
-    private fun Answer.xml(): Element = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(ByteArrayInputStream(body)).documentElement
+    private fun Answer.xml(): Element = try {
+        DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(ByteArrayInputStream(body)).documentElement
+    } catch (error: SAXException) {
+        throw IOException("Not an answer of S3", error)
+    }
 
     private fun Element.all(tag: String): List<Element> = childNodes.let { nodes -> (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }.filter { it.tagName == tag } }
 
@@ -237,6 +278,8 @@ class S3Store(private val c: Connection) : RemoteStore() {
 
     private companion object {
         const val TIMEOUT_MS = 20_000
+        const val COPY_WHOLE = 5L * 1024 * 1024 * 1024
+        const val COPY_PART = 512L * 1024 * 1024
         const val PART = 16 * 1024 * 1024
         val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
         const val PLAIN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"

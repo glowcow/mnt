@@ -32,9 +32,9 @@ data class Lyrics(val lines: List<Line>) {
                     for (stamp in stamps) {
                         if (stamp.range.first != at) break
                         at = stamp.range.last + 1
-                        val (m, s, f) = stamp.destructured
-                        val fraction = if (f.isEmpty()) 0L else f.padEnd(3, '0').take(3).toLong()
-                        timed += Line((m.toLong() * 60_000 + s.toLong() * 1000 + fraction - offset).coerceAtLeast(0), words)
+                        val (minutes, seconds, decimals) = stamp.destructured
+                        val fraction = if (decimals.isEmpty()) 0L else decimals.padEnd(3, '0').take(3).toLong()
+                        timed += Line((minutes.toLong() * 60_000 + seconds.toLong() * 1000 + fraction - offset).coerceAtLeast(0), words)
                     }
                 } else if (!TAG.matches(line)) {
                     plain += raw.trimEnd()

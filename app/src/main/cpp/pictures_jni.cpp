@@ -23,6 +23,7 @@ namespace {
 enum Fact { WIDTH, HEIGHT, FULL_WIDTH, FULL_HEIGHT, ORIENTATION, ALPHA, WIDE, FORMAT, FACTS };
 
 jbyteArray bytes(JNIEnv *env, const void *data, size_t size) {
+    if (size > INT32_MAX) return nullptr;
     jbyteArray out = env->NewByteArray(static_cast<jsize>(size));
     if (out != nullptr) env->SetByteArrayRegion(out, 0, static_cast<jsize>(size), static_cast<const jbyte *>(data));
     return out;
@@ -101,6 +102,28 @@ struct Shrink {
     }
 };
 
+// A picture larger than this, or a tile or strip of one, is not read: a header may claim any size at all.
+constexpr int64_t MAX_SIDE = 1000000;
+constexpr int64_t MAX_PICTURE = int64_t{1} << 32;
+constexpr int64_t MAX_JXL = int64_t{1} << 29;
+constexpr int64_t MAX_RASTER = int64_t{1} << 28;
+
+bool sane(int64_t w, int64_t h, int64_t most) {
+    return w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE && w * h <= most;
+}
+
+struct TiffClose {
+    void operator()(TIFF *tif) const { TIFFClose(tif); }
+};
+
+struct HevcFree {
+    void operator()(de265_decoder_context *context) const { de265_free_decoder(context); }
+};
+
+struct ImageFree {
+    void operator()(libraw_processed_image_t *image) const { LibRaw::dcraw_clear_mem(image); }
+};
+
 void tiffQuiet(const char *, const char *, va_list) {}
 
 }  // namespace
@@ -108,7 +131,7 @@ void tiffQuiet(const char *, const char *, va_list) {}
 extern "C" {
 
 // The largest picture the camera put into a RAW file: JPEG bytes, or RGBA when it kept a bitmap (facts[FORMAT] = 1).
-JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_rawPreview(JNIEnv *env, jclass, jstring path, jlongArray facts) {
+JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_rawPreview(JNIEnv *env, jclass, jstring path, jlongArray facts) try {
     Path p(env, path);
     auto raw = std::make_unique<LibRaw>();
     if (raw->open_file(p.chars) != LIBRAW_SUCCESS) return nullptr;
@@ -125,8 +148,8 @@ JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_rawP
     int done = best >= 0 ? raw->unpack_thumb_ex(best) : raw->unpack_thumb();
     if (done != LIBRAW_SUCCESS) return nullptr;
     int error = 0;
-    libraw_processed_image_t *thumb = raw->dcraw_make_mem_thumb(&error);
-    if (thumb == nullptr) return nullptr;
+    std::unique_ptr<libraw_processed_image_t, ImageFree> thumb(raw->dcraw_make_mem_thumb(&error));
+    if (!thumb) return nullptr;
     int64_t values[FACTS] = {thumb->width, thumb->height, raw->imgdata.sizes.width, raw->imgdata.sizes.height, orientationOf(raw->imgdata.sizes.flip), 0, 0, 0};
     jbyteArray out = nullptr;
     if (thumb->type == LIBRAW_IMAGE_JPEG) {
@@ -140,13 +163,14 @@ JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_rawP
         values[FORMAT] = 1;
         out = bytes(env, rgba.data(), rgba.size());
     }
-    LibRaw::dcraw_clear_mem(thumb);
     if (out != nullptr) put(env, facts, values);
     return out;
+} catch (...) {
+    return nullptr;
 }
 
 // The RAW data developed as the camera's white balance says, half size, upright, in sRGB: RGBA bytes.
-JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_rawDevelop(JNIEnv *env, jclass, jstring path, jint memoryMb, jlongArray facts) {
+JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_rawDevelop(JNIEnv *env, jclass, jstring path, jint memoryMb, jlongArray facts) try {
     Path p(env, path);
     auto raw = std::make_unique<LibRaw>();
     raw->imgdata.rawparams.max_raw_memory_mb = static_cast<unsigned>(std::max(64, static_cast<int>(memoryMb)));
@@ -157,8 +181,8 @@ JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_rawD
     params.half_size = 1;
     if (raw->open_file(p.chars) != LIBRAW_SUCCESS || raw->unpack() != LIBRAW_SUCCESS || raw->dcraw_process() != LIBRAW_SUCCESS) return nullptr;
     int error = 0;
-    libraw_processed_image_t *image = raw->dcraw_make_mem_image(&error);
-    if (image == nullptr) return nullptr;
+    std::unique_ptr<libraw_processed_image_t, ImageFree> image(raw->dcraw_make_mem_image(&error));
+    if (!image) return nullptr;
     jbyteArray out = nullptr;
     if (image->type == LIBRAW_IMAGE_BITMAP && image->bits == 8 && image->colors == 3) {
         size_t n = static_cast<size_t>(image->width) * image->height;
@@ -172,21 +196,23 @@ JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_rawD
         put(env, facts, values);
         out = bytes(env, rgba.data(), rgba.size());
     }
-    LibRaw::dcraw_clear_mem(image);
     return out;
+} catch (...) {
+    return nullptr;
 }
 
 // What a RAW file says of its shot: texts (make, model, lens, software, artist) and numbers (ISO, shutter in seconds,
 // f-number, focal length, time in seconds since the epoch, latitude, longitude, altitude, width, height).
-JNIEXPORT jobjectArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_rawFacts(JNIEnv *env, jclass, jstring path, jdoubleArray numbers) {
+JNIEXPORT jobjectArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_rawFacts(JNIEnv *env, jclass, jstring path, jdoubleArray numbers) try {
     Path p(env, path);
     auto raw = std::make_unique<LibRaw>();
     if (raw->open_file(p.chars) != LIBRAW_SUCCESS) return nullptr;
     auto &d = raw->imgdata;
     const char *texts[] = {d.idata.make, d.idata.model, d.lens.Lens, d.idata.software, d.other.artist};
-    jobjectArray out = env->NewObjectArray(5, env->FindClass("java/lang/String"), nullptr);
+    jobjectArray out = env->NewObjectArray(5, env->FindClass("[B"), nullptr);
+    // Bytes, not Java strings: a camera may write any encoding, and JNI aborts on what is not its own UTF-8.
     for (int i = 0; i < 5; i++) {
-        if (texts[i] != nullptr && texts[i][0] != 0) env->SetObjectArrayElement(out, i, env->NewStringUTF(texts[i]));
+        if (texts[i] != nullptr && texts[i][0] != 0) env->SetObjectArrayElement(out, i, bytes(env, texts[i], strlen(texts[i])));
     }
     auto &gps = d.other.parsed_gps;
     double lat = NAN, lon = NAN, alt = NAN;
@@ -202,10 +228,12 @@ JNIEXPORT jobjectArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_ra
         static_cast<double>(turned ? d.sizes.height : d.sizes.width), static_cast<double>(turned ? d.sizes.width : d.sizes.height)};
     env->SetDoubleArrayRegion(numbers, 0, 10, values);
     return out;
+} catch (...) {
+    return nullptr;
 }
 
 // A JPEG XL picture, upright, its long side at most maxSide: RGBA bytes.
-JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_jxl(JNIEnv *env, jclass, jbyteArray data, jint maxSide, jlongArray facts) {
+JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_jxl(JNIEnv *env, jclass, jbyteArray data, jint maxSide, jlongArray facts) try {
     jsize size = env->GetArrayLength(data);
     std::vector<uint8_t> input(size);
     env->GetByteArrayRegion(data, 0, size, reinterpret_cast<jbyte *>(input.data()));
@@ -223,6 +251,7 @@ JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_jxl(
         JxlDecoderStatus status = JxlDecoderProcessInput(dec.get());
         if (status == JXL_DEC_BASIC_INFO) {
             if (JxlDecoderGetBasicInfo(dec.get(), &info) != JXL_DEC_SUCCESS) return nullptr;
+            if (!sane(info.xsize, info.ysize, MAX_JXL)) return nullptr;
             // Pixels the decoder can turn to sRGB itself are asked for in it.
             JxlColorEncoding srgb{};
             srgb.color_space = JXL_COLOR_SPACE_RGB;
@@ -253,15 +282,18 @@ JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_jxl(
     int64_t values[FACTS] = {shrink->outWidth, shrink->outHeight, info.xsize, info.ysize, 1, info.alpha_bits > 0 ? 1 : 0, wide, 0};
     put(env, facts, values);
     return bytes(env, pixels.data(), pixels.size());
+} catch (...) {
+    return nullptr;
 }
 
 // The first picture of a TIFF file, its long side at most maxSide, as stored: RGBA bytes; facts[ORIENTATION] says how
 // it stands up.
-JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_tiff(JNIEnv *env, jclass, jstring path, jint maxSide, jlongArray facts) {
+JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_tiff(JNIEnv *env, jclass, jstring path, jint maxSide, jlongArray facts) try {
     Path p(env, path);
     TIFFSetErrorHandler(tiffQuiet);
     TIFFSetWarningHandler(tiffQuiet);
-    TIFF *tif = TIFFOpen(p.chars, "r");
+    std::unique_ptr<TIFF, TiffClose> owned(TIFFOpen(p.chars, "r"));
+    TIFF *tif = owned.get();
     if (tif == nullptr) return nullptr;
     uint32_t w = 0, h = 0;
     uint16_t orientation = 1, extra = 0;
@@ -270,10 +302,7 @@ JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_tiff
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &h);
     TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &orientation);
     TIFFGetFieldDefaulted(tif, TIFFTAG_EXTRASAMPLES, &extra, &extraTypes);
-    if (w == 0 || h == 0) {
-        TIFFClose(tif);
-        return nullptr;
-    }
+    if (!sane(w, h, MAX_PICTURE)) return nullptr;
     Shrink shrink(w, h, maxSide);
     bool ok = true;
     // libtiff hands a strip or a tile bottom row first; its RGBA has alpha premultiplied, taken back out here for the sums.
@@ -300,10 +329,11 @@ JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_tiff
         uint32_t tw = 0, th = 0;
         TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tw);
         TIFFGetField(tif, TIFFTAG_TILELENGTH, &th);
+        if (!sane(tw, th, MAX_RASTER)) return nullptr;
         std::vector<uint32_t> raster(static_cast<size_t>(tw) * th);
-        for (uint32_t y = 0; ok && y < h; y += th) {
-            for (uint32_t x = 0; ok && x < w; x += tw) {
-                ok = TIFFReadRGBATileExt(tif, x, y, raster.data(), 0) != 0;
+        for (int64_t y = 0; ok && y < h; y += th) {
+            for (int64_t x = 0; ok && x < w; x += tw) {
+                ok = TIFFReadRGBATileExt(tif, static_cast<uint32_t>(x), static_cast<uint32_t>(y), raster.data(), 0) != 0;
                 if (ok) take(raster.data(), x, y, tw, th, tw);
             }
         }
@@ -311,27 +341,31 @@ JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_tiff
         uint32_t rows = 0;
         TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rows);
         rows = std::min(rows == 0 ? h : rows, h);
+        if (!sane(w, rows, MAX_RASTER)) return nullptr;
         std::vector<uint32_t> raster(static_cast<size_t>(w) * rows);
-        for (uint32_t y = 0; ok && y < h; y += rows) {
-            uint32_t ch = std::min(rows, h - y);
-            ok = TIFFReadRGBAStripExt(tif, y, raster.data(), 0) != 0;
+        for (int64_t y = 0; ok && y < h; y += rows) {
+            int64_t ch = std::min<int64_t>(rows, h - y);
+            ok = TIFFReadRGBAStripExt(tif, static_cast<uint32_t>(y), raster.data(), 0) != 0;
             if (ok) take(raster.data(), 0, y, w, ch, w);
         }
     }
-    TIFFClose(tif);
     if (!ok) return nullptr;
     std::vector<uint8_t> pixels = shrink.pixels();
     int64_t values[FACTS] = {shrink.outWidth, shrink.outHeight, w, h, orientation, extra > 0 ? 1 : 0, 0, 0};
     put(env, facts, values);
     return bytes(env, pixels.data(), pixels.size());
+} catch (...) {
+    return nullptr;
 }
 
 // The luma of one HEVC picture, its parameter sets and slices as a stream of start codes, cut to w×h; 8 bits a sample.
-JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_hevcLuma(JNIEnv *env, jclass, jbyteArray stream, jint w, jint h) {
+JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_hevcLuma(JNIEnv *env, jclass, jbyteArray stream, jint w, jint h) try {
     jsize n = env->GetArrayLength(stream);
     std::vector<uint8_t> data(n);
     env->GetByteArrayRegion(stream, 0, n, reinterpret_cast<jbyte *>(data.data()));
-    de265_decoder_context *ctx = de265_new_decoder();
+    if (w <= 0 || h <= 0) return nullptr;
+    std::unique_ptr<de265_decoder_context, HevcFree> owned(de265_new_decoder());
+    de265_decoder_context *ctx = owned.get();
     if (!ctx) return nullptr;
     std::vector<uint8_t> luma;
     if (de265_push_data(ctx, data.data(), n, 0, nullptr) == DE265_OK) {
@@ -358,9 +392,10 @@ JNIEXPORT jbyteArray JNICALL Java_dev_glowcow_mnt_view_image_NativePictures_hevc
             break;
         }
     }
-    de265_free_decoder(ctx);
     if (luma.empty()) return nullptr;
     return bytes(env, luma.data(), luma.size());
+} catch (...) {
+    return nullptr;
 }
 
 }  // extern "C"

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.FileUriExposedException
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -56,7 +57,7 @@ import dev.glowcow.mnt.ui.theme.MntTheme
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun BrowserScreen(url: String, onClose: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val context = LocalContext.current
     var web by remember { mutableStateOf<WebView?>(null) }
     var title by rememberSaveable { mutableStateOf("") }
@@ -69,15 +70,15 @@ fun BrowserScreen(url: String, onClose: () -> Unit) {
     BackHandler(enabled = back) { web?.goBack() }
 
     DetailPage(
-        ground = c.groupBg,
+        ground = colors.groupBg,
         scrolled = scrolled,
         glass = false,
         header = {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton48(MntIcons.Close, stringResource(R.string.action_close), onClick = onClose)
                 Column(Modifier.weight(1f).padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(title.ifBlank { host(address) }, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(host(address), color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title.ifBlank { host(address) }, color = colors.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(host(address), color = colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton48(MntIcons.Reload, stringResource(R.string.browser_reload)) { web?.reload() }
                 IconButton48(MntIcons.More, stringResource(R.string.action_more)) { more = true }
@@ -90,7 +91,7 @@ fun BrowserScreen(url: String, onClose: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(top = top, bottom = bottom),
             factory = { ctx ->
                 WebView(ctx).apply {
-                    setBackgroundColor(c.groupBg.toArgb())
+                    setBackgroundColor(colors.groupBg.toArgb())
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
@@ -168,5 +169,10 @@ fun outside(context: Context, uri: Uri): Boolean = try {
     context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     true
 } catch (_: ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    // The page behind the address is one its app keeps to itself.
+    false
+} catch (_: FileUriExposedException) {
     false
 }

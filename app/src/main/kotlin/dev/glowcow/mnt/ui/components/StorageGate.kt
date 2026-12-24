@@ -27,7 +27,7 @@ import dev.glowcow.mnt.ui.theme.MntTheme
 /** Shows [content] once the app may work on all files, and the way to allow it until then. */
 @Composable
 fun StorageGate(top: Dp, content: @Composable () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val context = LocalContext.current
     var granted by remember { mutableStateOf(Environment.isExternalStorageManager()) }
     // The permission is a switch on a system page, so it is read again each time the app comes back.
@@ -42,8 +42,8 @@ fun StorageGate(top: Dp, content: @Composable () -> Unit) {
     }
     Column(Modifier.padding(horizontal = 16.dp).padding(top = top), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.access_title), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.access_text), color = c.muted, fontSize = 14.sp)
+            Text(stringResource(R.string.access_title), color = colors.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.access_text), color = colors.muted, fontSize = 14.sp)
         }
         Group {
             GroupRow(stringResource(R.string.access_allow), onClick = {

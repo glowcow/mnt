@@ -33,7 +33,7 @@ object NumberFormat {
         var negative = value < 0
         val conditional = sections.indexOfFirst { CONDITION.containsMatchIn(it) }
         if (conditional >= 0) {
-            index = sections.indexOfFirst { s -> CONDITION.find(s)?.let { holds(value, it.groupValues[1], it.groupValues[2].toDouble()) } ?: false }
+            index = sections.indexOfFirst { section -> CONDITION.find(section)?.let { holds(value, it.groupValues[1], it.groupValues[2].toDouble()) } ?: false }
             if (index < 0) index = sections.indices.firstOrNull { !CONDITION.containsMatchIn(sections[it]) } ?: 0
             // A section picked by its condition shows the number with its sign only when it has no minus of its own.
             negative = value < 0 && index == 0
@@ -63,13 +63,13 @@ object NumberFormat {
         "magenta" to 0xFF00FF, "red" to 0xFF0000, "white" to 0xFFFFFF, "yellow" to 0xFFFF00,
     )
 
-    private fun holds(v: Double, op: String, n: Double) = when (op) {
-        "<" -> v < n
-        "<=" -> v <= n
-        ">" -> v > n
-        ">=" -> v >= n
-        "=" -> v == n
-        else -> v != n
+    private fun holds(value: Double, op: String, limit: Double) = when (op) {
+        "<" -> value < limit
+        "<=" -> value <= limit
+        ">" -> value > limit
+        ">=" -> value >= limit
+        "=" -> value == limit
+        else -> value != limit
     }
 
     private fun isText(section: String) = bare(section).contains('@')
@@ -85,23 +85,23 @@ object NumberFormat {
     // Semicolons inside quotes or brackets do not part sections.
     private fun split(code: String): List<String> {
         val out = ArrayList<String>()
-        val s = StringBuilder()
+        val text = StringBuilder()
         var quoted = false
         var bracket = false
         var i = 0
         while (i < code.length) {
             val ch = code[i]
             when {
-                ch == '\\' && i + 1 < code.length && !quoted -> { s.append(ch).append(code[i + 1]); i++ }
-                ch == '"' -> { quoted = !quoted; s.append(ch) }
-                ch == '[' && !quoted -> { bracket = true; s.append(ch) }
-                ch == ']' && !quoted -> { bracket = false; s.append(ch) }
-                ch == ';' && !quoted && !bracket -> { out += s.toString(); s.clear() }
-                else -> s.append(ch)
+                ch == '\\' && i + 1 < code.length && !quoted -> { text.append(ch).append(code[i + 1]); i++ }
+                ch == '"' -> { quoted = !quoted; text.append(ch) }
+                ch == '[' && !quoted -> { bracket = true; text.append(ch) }
+                ch == ']' && !quoted -> { bracket = false; text.append(ch) }
+                ch == ';' && !quoted && !bracket -> { out += text.toString(); text.clear() }
+                else -> text.append(ch)
             }
             i++
         }
-        out += s.toString()
+        out += text.toString()
         return out
     }
 
@@ -115,36 +115,36 @@ object NumberFormat {
     private class Token(val text: String, val literal: Boolean)
 
     private fun tokens(section: String): List<Token> {
-        val s = literalBrackets(section)
+        val text = literalBrackets(section)
         val out = ArrayList<Token>()
         var i = 0
-        while (i < s.length) {
-            val ch = s[i]
+        while (i < text.length) {
+            val ch = text[i]
             when {
                 ch == '"' -> {
-                    val end = s.indexOf('"', i + 1).let { if (it < 0) s.length else it }
-                    out += Token(s.substring(i + 1, end), true)
+                    val end = text.indexOf('"', i + 1).let { if (it < 0) text.length else it }
+                    out += Token(text.substring(i + 1, end), true)
                     i = end + 1
                     continue
                 }
-                ch == '\\' && i + 1 < s.length -> { out += Token(s[i + 1].toString(), true); i += 2; continue }
-                ch == '_' && i + 1 < s.length -> { out += Token(" ", true); i += 2; continue }
-                ch == '*' && i + 1 < s.length -> { i += 2; continue }
+                ch == '\\' && i + 1 < text.length -> { out += Token(text[i + 1].toString(), true); i += 2; continue }
+                ch == '_' && i + 1 < text.length -> { out += Token(" ", true); i += 2; continue }
+                ch == '*' && i + 1 < text.length -> { i += 2; continue }
                 ch == '[' -> {
-                    val end = s.indexOf(']', i).let { if (it < 0) s.length else it }
-                    out += Token("[" + s.substring(i + 1, end).lowercase() + "]", false)
+                    val end = text.indexOf(']', i).let { if (it < 0) text.length else it }
+                    out += Token("[" + text.substring(i + 1, end).lowercase() + "]", false)
                     i = end + 1
                     continue
                 }
-                s.regionMatches(i, "AM/PM", 0, 5, ignoreCase = true) -> { out += Token("ampm", false); i += 5; continue }
-                s.regionMatches(i, "A/P", 0, 3, ignoreCase = true) -> { out += Token("ap", false); i += 3; continue }
-                s.regionMatches(i, "General", 0, 7, ignoreCase = true) -> { out += Token("general", false); i += 7; continue }
+                text.regionMatches(i, "AM/PM", 0, 5, ignoreCase = true) -> { out += Token("ampm", false); i += 5; continue }
+                text.regionMatches(i, "A/P", 0, 3, ignoreCase = true) -> { out += Token("ap", false); i += 3; continue }
+                text.regionMatches(i, "General", 0, 7, ignoreCase = true) -> { out += Token("general", false); i += 7; continue }
                 ch.lowercaseChar() in "ymdhse" || ch in "0#?.,%/@" -> {
                     var j = i + 1
-                    val l = ch.lowercaseChar()
-                    if (l in "ymdhs") while (j < s.length && s[j].lowercaseChar() == l) j++
-                    if (l == 'e' && j < s.length && s[j] in "+-") j++
-                    out += Token(s.substring(i, j).lowercase(), false)
+                    val lower = ch.lowercaseChar()
+                    if (lower in "ymdhs") while (j < text.length && text[j].lowercaseChar() == lower) j++
+                    if (lower == 'e' && j < text.length && text[j] in "+-") j++
+                    out += Token(text.substring(i, j).lowercase(), false)
                     i = j
                     continue
                 }
@@ -166,30 +166,30 @@ object NumberFormat {
         val parts = tokens(section)
         val twelve = parts.any { it.text == "ampm" || it.text == "ap" }
         val out = StringBuilder()
-        for ((n, t) in parts.withIndex()) {
-            if (t.literal) { out.append(t.text); continue }
-            val k = t.text
+        for ((order, part) in parts.withIndex()) {
+            if (part.literal) { out.append(part.text); continue }
+            val token = part.text
             // `m` is minutes after an hour or before a second, a month anywhere else.
             fun minutes(): Boolean {
-                val before = parts.subList(0, n).lastOrNull { !it.literal }?.text
-                val after = parts.subList(n + 1, parts.size).firstOrNull { !it.literal }?.text
+                val before = parts.subList(0, order).lastOrNull { !it.literal }?.text
+                val after = parts.subList(order + 1, parts.size).firstOrNull { !it.literal }?.text
                 return before?.startsWith("h") == true || before?.startsWith("[h") == true || after?.startsWith("s") == true
             }
             when {
-                k.startsWith("[h") || k.startsWith("[m") || k.startsWith("[s") -> {
+                token.startsWith("[h") || token.startsWith("[m") || token.startsWith("[s") -> {
                     val total = (value * 86400).roundToLong()
                     out.append(
-                        when (k[1]) {
+                        when (token[1]) {
                             'h' -> total / 3600
                             'm' -> total / 60
                             else -> total
-                        }.toString().padStart(k.length - 2, '0'),
+                        }.toString().padStart(token.length - 2, '0'),
                     )
                 }
-                k.startsWith("y") -> out.append(if (k.length <= 2) "%02d".format(at.year % 100) else at.year.toString())
-                k.startsWith("m") && k.length <= 2 && minutes() -> out.append(if (k.length == 2) "%02d".format(at.minute) else at.minute.toString())
-                k.startsWith("m") -> out.append(
-                    when (k.length) {
+                token.startsWith("y") -> out.append(if (token.length <= 2) "%02d".format(at.year % 100) else at.year.toString())
+                token.startsWith("m") && token.length <= 2 && minutes() -> out.append(if (token.length == 2) "%02d".format(at.minute) else at.minute.toString())
+                token.startsWith("m") -> out.append(
+                    when (token.length) {
                         1 -> at.monthValue.toString()
                         2 -> "%02d".format(at.monthValue)
                         3 -> at.month.getDisplayName(TextStyle.SHORT_STANDALONE, locale).trimEnd('.')
@@ -197,24 +197,24 @@ object NumberFormat {
                         else -> at.month.getDisplayName(TextStyle.FULL_STANDALONE, locale).take(1)
                     },
                 )
-                k.startsWith("d") -> out.append(
-                    when (k.length) {
+                token.startsWith("d") -> out.append(
+                    when (token.length) {
                         1 -> at.dayOfMonth.toString()
                         2 -> "%02d".format(at.dayOfMonth)
                         3 -> at.dayOfWeek.getDisplayName(TextStyle.SHORT, locale).trimEnd('.')
                         else -> at.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
                     },
                 )
-                k.startsWith("h") -> {
-                    val h = if (twelve) (at.hour + 11) % 12 + 1 else at.hour
-                    out.append(if (k.length >= 2) "%02d".format(h) else h.toString())
+                token.startsWith("h") -> {
+                    val hour = if (twelve) (at.hour + 11) % 12 + 1 else at.hour
+                    out.append(if (token.length >= 2) "%02d".format(hour) else hour.toString())
                 }
-                k.startsWith("s") -> out.append(if (k.length >= 2) "%02d".format(at.second) else at.second.toString())
-                k == "ampm" -> out.append(if (at.hour < 12) "AM" else "PM")
-                k == "ap" -> out.append(if (at.hour < 12) "A" else "P")
-                k == "." || k == "0" -> if (k == ".") out.append(DecimalFormatSymbols.getInstance(locale).decimalSeparator) else out.append('0')
-                k == "general" -> out.append(general(value, locale))
-                else -> out.append(k)
+                token.startsWith("s") -> out.append(if (token.length >= 2) "%02d".format(at.second) else at.second.toString())
+                token == "ampm" -> out.append(if (at.hour < 12) "AM" else "PM")
+                token == "ap" -> out.append(if (at.hour < 12) "A" else "P")
+                token == "." || token == "0" -> if (token == ".") out.append(DecimalFormatSymbols.getInstance(locale).decimalSeparator) else out.append('0')
+                token == "general" -> out.append(general(value, locale))
+                else -> out.append(token)
             }
         }
         return out.toString()
@@ -233,61 +233,61 @@ object NumberFormat {
         val prefix = StringBuilder()
         val suffix = StringBuilder()
         var percent = 0
-        for ((i, t) in parts.withIndex()) {
-            if (t.literal) {
-                if (i < first) prefix.append(t.text) else if (i > last) suffix.append(t.text)
-            } else if (t.text == "%") {
+        for ((i, part) in parts.withIndex()) {
+            if (part.literal) {
+                if (i < first) prefix.append(part.text) else if (i > last) suffix.append(part.text)
+            } else if (part.text == "%") {
                 percent++
                 if (i < first) prefix.append('%') else suffix.append('%')
             }
         }
         val pattern = (first..last).filter { !parts[it].literal && parts[it].text != "%" }.joinToString("") { parts[it].text }
         val symbols = DecimalFormatSymbols.getInstance(locale)
-        var v = value
-        repeat(percent) { v *= 100 }
+        var scaled = value
+        repeat(percent) { scaled *= 100 }
         val exponent = pattern.indexOfFirst { it == 'e' }
-        val sign = if (v < 0) "-" else ""
-        v = abs(v)
+        val sign = if (scaled < 0) "-" else ""
+        scaled = abs(scaled)
         val body = if (exponent >= 0) {
             val mantissa = pattern.substring(0, exponent)
             val digits = pattern.substring(exponent).count { it == '0' }.coerceAtLeast(1)
-            val e = if (v == 0.0) 0 else floor(log10(v)).toInt()
-            val m = v / Math.pow(10.0, e.toDouble())
+            val power = if (scaled == 0.0) 0 else floor(log10(scaled)).toInt()
+            val figure = scaled / Math.pow(10.0, power.toDouble())
             val (decMin, decMax) = decimals(mantissa)
-            val mt = plain(m, mantissa.substringBefore('.'), decMin, decMax, false, symbols)
-            mt + "E" + (if (e < 0) "-" else "+") + abs(e).toString().padStart(digits, '0')
+            val mt = plain(figure, mantissa.substringBefore('.'), decMin, decMax, false, symbols)
+            mt + "E" + (if (power < 0) "-" else "+") + abs(power).toString().padStart(digits, '0')
         } else {
             val intPart = pattern.substringBefore('.')
             // Commas after the last digit divide by a thousand each.
             val trailing = (if (pattern.contains('.')) pattern else intPart).let { it.length - it.trimEnd(',').length }
-            repeat(trailing) { v /= 1000 }
+            repeat(trailing) { scaled /= 1000 }
             val grouping = intPart.trimEnd(',').contains(',')
             val (decMin, decMax) = decimals(pattern)
-            plain(v, intPart.trimEnd(','), decMin, decMax, grouping, symbols)
+            plain(scaled, intPart.trimEnd(','), decMin, decMax, grouping, symbols)
         }
         return prefix.toString() + sign + body + suffix
     }
 
     private fun decimals(pattern: String): Pair<Int, Int> {
         if (!pattern.contains('.')) return 0 to 0
-        val d = pattern.substringAfter('.').filter { it in "0#?" }
-        return d.count { it == '0' || it == '?' } to d.length
+        val decimals = pattern.substringAfter('.').filter { it in "0#?" }
+        return decimals.count { it == '0' || it == '?' } to decimals.length
     }
 
-    private fun plain(v: Double, intPattern: String, decMin: Int, decMax: Int, grouping: Boolean, symbols: DecimalFormatSymbols): String {
-        val rounded = BigDecimal(v).setScale(decMax, RoundingMode.HALF_UP)
+    private fun plain(value: Double, intPattern: String, decMin: Int, decMax: Int, grouping: Boolean, symbols: DecimalFormatSymbols): String {
+        val rounded = BigDecimal(value).setScale(decMax, RoundingMode.HALF_UP)
         val whole = rounded.toBigInteger().toString()
         var fraction = if (decMax > 0) rounded.toPlainString().substringAfter('.', "").padEnd(decMax, '0') else ""
         while (fraction.length > decMin && fraction.endsWith('0')) fraction = fraction.dropLast(1)
         val intMin = intPattern.count { it == '0' || it == '?' }
         var digits = if (whole == "0" && intMin == 0) "" else whole.padStart(intMin, '0')
         if (grouping && digits.length > 3) {
-            val g = StringBuilder()
+            val grouped = StringBuilder()
             for ((i, ch) in digits.withIndex()) {
-                if (i > 0 && (digits.length - i) % 3 == 0) g.append(symbols.groupingSeparator)
-                g.append(ch)
+                if (i > 0 && (digits.length - i) % 3 == 0) grouped.append(symbols.groupingSeparator)
+                grouped.append(ch)
             }
-            digits = g.toString()
+            digits = grouped.toString()
         }
         return if (fraction.isEmpty()) digits else digits + symbols.decimalSeparator + fraction
     }

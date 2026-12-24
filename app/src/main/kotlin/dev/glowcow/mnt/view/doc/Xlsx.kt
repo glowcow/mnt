@@ -20,9 +20,9 @@ object Xlsx {
         val fontSize = fonts.firstOrNull()?.child("sz")?.attr("val")?.toFloatOrNull() ?: 11f
         val pages = book.find("sheets")?.children("sheet").orEmpty()
             .filter { it.attr("state") != "hidden" && it.attr("state") != "veryHidden" }
-            .mapNotNull { s ->
-                val target = rels[s.rel()]?.target ?: return@mapNotNull null
-                val sheet = Sheet(s.attr("name").orEmpty())
+            .mapNotNull { entry ->
+                val target = rels[entry.rel()]?.target ?: return@mapNotNull null
+                val sheet = Sheet(entry.attr("name").orEmpty())
                 sheet.looks = looks
                 sheet.fontSize = fontSize
                 pkg.stream(target)?.use { read(it, sheet, strings, formats, codes, date1904) } ?: return@mapNotNull null
@@ -113,18 +113,18 @@ object Xlsx {
 
     /** `serif` or `mono` for a font of that kind by its name; null for a sans one. */
     fun face(name: String?): String? {
-        val n = name?.lowercase() ?: return null
+        val lower = name?.lowercase() ?: return null
         return when {
-            listOf("courier", "consolas", "mono", "lucida console").any { it in n } -> "mono"
-            listOf("times", "cambria", "georgia", "garamond", "palatino", "book antiqua", "bookman", "century schoolbook").any { it in n } ||
-                n.contains("serif") && !n.contains("sans") -> "serif"
+            listOf("courier", "consolas", "mono", "lucida console").any { it in lower } -> "mono"
+            listOf("times", "cambria", "georgia", "garamond", "palatino", "book antiqua", "bookman", "century schoolbook").any { it in lower } ||
+                lower.contains("serif") && !lower.contains("sans") -> "serif"
             else -> null
         }
     }
 
     // A sheet may be large: it is read as a stream, cell by cell.
     private fun read(input: java.io.InputStream, sheet: Sheet, strings: List<String>, formats: List<Int>, codes: Map<Int, String>, date1904: Boolean) {
-        val p = Xml.parser(input)
+        val parser = Xml.parser(input)
         var row = -1
         var column = 0
         var type: String? = null
@@ -134,38 +134,38 @@ object Xlsx {
         var formula: StringBuilder? = null
         var into: StringBuilder? = null
         while (true) {
-            when (p.next()) {
-                XmlPullParser.START_TAG -> when (p.name.substringAfter(':')) {
+            when (parser.next()) {
+                XmlPullParser.START_TAG -> when (parser.name.substringAfter(':')) {
                     "row" -> {
-                        row = (p.getAttributeValue(null, "r")?.toIntOrNull() ?: (row + 2)) - 1
+                        row = (parser.getAttributeValue(null, "r")?.toIntOrNull() ?: (row + 2)) - 1
                         column = 0
-                        p.getAttributeValue(null, "ht")?.toFloatOrNull()?.let { sheet.heights[row] = it }
-                        if (p.getAttributeValue(null, "hidden").let { it == "1" || it == "true" }) sheet.hiddenRows += row
+                        parser.getAttributeValue(null, "ht")?.toFloatOrNull()?.let { sheet.heights[row] = it }
+                        if (parser.getAttributeValue(null, "hidden").let { it == "1" || it == "true" }) sheet.hiddenRows += row
                     }
-                    "sheetView" -> if (p.getAttributeValue(null, "showGridLines").let { it == "0" || it == "false" }) sheet.grid = false
+                    "sheetView" -> if (parser.getAttributeValue(null, "showGridLines").let { it == "0" || it == "false" }) sheet.grid = false
                     "sheetFormatPr" -> {
-                        p.getAttributeValue(null, "defaultRowHeight")?.toFloatOrNull()?.let { sheet.defaultHeight = it }
-                        val base = p.getAttributeValue(null, "baseColWidth")?.toFloatOrNull()
-                        sheet.defaultWidth = p.getAttributeValue(null, "defaultColWidth")?.toFloatOrNull() ?: base?.let { it + 0.71f } ?: sheet.defaultWidth
+                        parser.getAttributeValue(null, "defaultRowHeight")?.toFloatOrNull()?.let { sheet.defaultHeight = it }
+                        val base = parser.getAttributeValue(null, "baseColWidth")?.toFloatOrNull()
+                        sheet.defaultWidth = parser.getAttributeValue(null, "defaultColWidth")?.toFloatOrNull() ?: base?.let { it + 0.71f } ?: sheet.defaultWidth
                     }
                     "col" -> {
-                        val min = (p.getAttributeValue(null, "min")?.toIntOrNull() ?: 1) - 1
-                        val max = (p.getAttributeValue(null, "max")?.toIntOrNull() ?: 1).coerceAtMost(Sheets.MAX_COLUMNS) - 1
-                        val width = p.getAttributeValue(null, "width")?.toFloatOrNull()
-                        val hidden = p.getAttributeValue(null, "hidden").let { it == "1" || it == "true" }
-                        for (c in min..max) {
-                            if (width != null) sheet.widths[c] = width
-                            if (hidden) sheet.hiddenColumns += c
+                        val min = (parser.getAttributeValue(null, "min")?.toIntOrNull() ?: 1) - 1
+                        val max = (parser.getAttributeValue(null, "max")?.toIntOrNull() ?: 1).coerceAtMost(Sheets.MAX_COLUMNS) - 1
+                        val width = parser.getAttributeValue(null, "width")?.toFloatOrNull()
+                        val hidden = parser.getAttributeValue(null, "hidden").let { it == "1" || it == "true" }
+                        for (column in min..max) {
+                            if (width != null) sheet.widths[column] = width
+                            if (hidden) sheet.hiddenColumns += column
                         }
                     }
                     "c" -> {
-                        val ref = p.getAttributeValue(null, "r")?.let { Sheets.ref(it) }
+                        val ref = parser.getAttributeValue(null, "r")?.let { Sheets.ref(it) }
                         if (ref != null) {
                             row = ref.first
                             column = ref.second
                         }
-                        type = p.getAttributeValue(null, "t")
-                        style = p.getAttributeValue(null, "s")?.toIntOrNull() ?: 0
+                        type = parser.getAttributeValue(null, "t")
+                        style = parser.getAttributeValue(null, "s")?.toIntOrNull() ?: 0
                         value = null
                         inline = null
                         formula = null
@@ -174,14 +174,14 @@ object Xlsx {
                     "f" -> formula = StringBuilder().also { into = it }
                     "t" -> if (type == "inlineStr") into = (inline ?: StringBuilder().also { inline = it })
                     "mergeCell" -> {
-                        val ref = p.getAttributeValue(null, "ref")?.split(':')
-                        val a = ref?.getOrNull(0)?.let { Sheets.ref(it) }
-                        val b = ref?.getOrNull(1)?.let { Sheets.ref(it) }
-                        if (a != null && b != null) sheet.merge(a.first, a.second, b.first, b.second)
+                        val ref = parser.getAttributeValue(null, "ref")?.split(':')
+                        val first = ref?.getOrNull(0)?.let { Sheets.ref(it) }
+                        val last = ref?.getOrNull(1)?.let { Sheets.ref(it) }
+                        if (first != null && last != null) sheet.merge(first.first, first.second, last.first, last.second)
                     }
                 }
-                XmlPullParser.TEXT -> into?.append(p.text)
-                XmlPullParser.END_TAG -> when (p.name.substringAfter(':')) {
+                XmlPullParser.TEXT -> into?.append(parser.text)
+                XmlPullParser.END_TAG -> when (parser.name.substringAfter(':')) {
                     "v", "t", "f" -> into = null
                     "c" -> {
                         if (column < Sheets.MAX_COLUMNS) {

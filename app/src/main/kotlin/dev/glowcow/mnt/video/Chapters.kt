@@ -53,24 +53,24 @@ object Chapters {
     }
 
     // Where the chapters lie, from the start of the segment's data.
-    private fun seek(c: Cursor, end: Int): Long? {
-        while (c.pos < end - 2) {
-            val id = c.id()
-            val size = c.size()
+    private fun seek(cursor: Cursor, end: Int): Long? {
+        while (cursor.pos < end - 2) {
+            val id = cursor.id()
+            val size = cursor.size()
             if (id != SEEK) {
-                c.skip(size)
+                cursor.skip(size)
                 continue
             }
-            val stop = c.pos + size.toInt()
+            val stop = cursor.pos + size.toInt()
             var target = -1L
             var position: Long? = null
-            while (c.pos < stop) {
-                val inner = c.id()
-                val length = c.size().toInt()
+            while (cursor.pos < stop) {
+                val inner = cursor.id()
+                val length = cursor.size().toInt()
                 when (inner) {
-                    SEEK_ID -> target = c.uint(length)
-                    SEEK_POSITION -> position = c.uint(length)
-                    else -> c.skip(length.toLong())
+                    SEEK_ID -> target = cursor.uint(length)
+                    SEEK_POSITION -> position = cursor.uint(length)
+                    else -> cursor.skip(length.toLong())
                 }
             }
             if (target == CHAPTERS) return position
@@ -79,25 +79,25 @@ object Chapters {
     }
 
     // The default edition's chapters, else the first edition's; hidden ones left out.
-    private fun editions(c: Cursor, end: Int, language: String): List<Chapter> {
+    private fun editions(cursor: Cursor, end: Int, language: String): List<Chapter> {
         val found = ArrayList<Pair<Boolean, List<Chapter>>>()
-        while (c.pos < end - 2) {
-            val id = c.id()
-            val size = c.size()
+        while (cursor.pos < end - 2) {
+            val id = cursor.id()
+            val size = cursor.size()
             if (id != EDITION) {
-                c.skip(size)
+                cursor.skip(size)
                 continue
             }
-            val stop = c.pos + size.toInt()
+            val stop = cursor.pos + size.toInt()
             var default = false
             val atoms = ArrayList<Chapter>()
-            while (c.pos < stop) {
-                val inner = c.id()
-                val length = c.size()
+            while (cursor.pos < stop) {
+                val inner = cursor.id()
+                val length = cursor.size()
                 when (inner) {
-                    EDITION_DEFAULT -> default = c.uint(length.toInt()) == 1L
-                    ATOM -> atom(c, c.pos + length.toInt(), language)?.let { atoms += it }
-                    else -> c.skip(length)
+                    EDITION_DEFAULT -> default = cursor.uint(length.toInt()) == 1L
+                    ATOM -> atom(cursor, cursor.pos + length.toInt(), language)?.let { atoms += it }
+                    else -> cursor.skip(length)
                 }
             }
             found += default to atoms.sortedBy { it.start }
@@ -105,35 +105,35 @@ object Chapters {
         return (found.firstOrNull { it.first } ?: found.firstOrNull())?.second.orEmpty()
     }
 
-    private fun atom(c: Cursor, end: Int, language: String): Chapter? {
+    private fun atom(cursor: Cursor, end: Int, language: String): Chapter? {
         var start = -1L
         var hidden = false
         val names = ArrayList<Pair<String?, String>>()
-        while (c.pos < end) {
-            val id = c.id()
-            val size = c.size()
+        while (cursor.pos < end) {
+            val id = cursor.id()
+            val size = cursor.size()
             when (id) {
-                TIME_START -> start = c.uint(size.toInt()) / 1_000_000
-                HIDDEN -> hidden = c.uint(size.toInt()) == 1L
+                TIME_START -> start = cursor.uint(size.toInt()) / 1_000_000
+                HIDDEN -> hidden = cursor.uint(size.toInt()) == 1L
                 DISPLAY -> {
-                    val stop = c.pos + size.toInt()
+                    val stop = cursor.pos + size.toInt()
                     var text: String? = null
                     var lang: String? = null
-                    while (c.pos < stop) {
-                        val inner = c.id()
-                        val length = c.size().toInt()
+                    while (cursor.pos < stop) {
+                        val inner = cursor.id()
+                        val length = cursor.size().toInt()
                         when (inner) {
-                            STRING -> text = c.text(length)
-                            LANGUAGE, LANGUAGE_BCP47 -> lang = lang ?: c.text(length)
-                            else -> c.skip(length.toLong())
+                            STRING -> text = cursor.text(length)
+                            LANGUAGE, LANGUAGE_BCP47 -> lang = lang ?: cursor.text(length)
+                            else -> cursor.skip(length.toLong())
                         }
                     }
                     text?.takeIf { it.isNotBlank() }?.let { names += lang to it.trim() }
                 }
-                else -> c.skip(size)
+                else -> cursor.skip(size)
             }
         }
-        c.pos = end
+        cursor.pos = end
         if (start < 0 || hidden) return null
         val title = names.firstOrNull { it.first?.startsWith(language) == true }?.second ?: names.firstOrNull()?.second
         return Chapter(start, title)
@@ -164,9 +164,9 @@ object Chapters {
             var value = (first and (0xFF shr length)).toLong()
             var ones = value == (0xFF shr length).toLong()
             repeat(length - 1) {
-                val b = byte()
-                if (b != 0xFF) ones = false
-                value = value shl 8 or b.toLong()
+                val next = byte()
+                if (next != 0xFF) ones = false
+                value = value shl 8 or next.toLong()
             }
             return if (ones) -1 else value
         }
@@ -179,9 +179,9 @@ object Chapters {
 
         fun text(length: Int): String {
             if (pos + length > bytes.size) throw IOException("past the end")
-            val s = String(bytes, pos, length, Charsets.UTF_8).trimEnd('\u0000')
+            val text = String(bytes, pos, length, Charsets.UTF_8).trimEnd('\u0000')
             pos += length
-            return s
+            return text
         }
 
         fun skip(length: Long) {

@@ -101,11 +101,11 @@ class ArchiveStore(
         index = null
         val read = try {
             withContext(Dispatchers.IO) { saved(node) ?: walk(node) }
-        } catch (e: ArchiveException) {
-            error = e
+        } catch (failure: ArchiveException) {
+            error = failure
             null
-        } catch (e: IOException) {
-            error = ArchiveException(Reason.BROKEN, e.message)
+        } catch (failure: IOException) {
+            error = ArchiveException(Reason.BROKEN, failure.message)
             null
         } finally {
             _reading.value = null
@@ -120,9 +120,9 @@ class ArchiveStore(
         val started = System.nanoTime()
         val read = try {
             through(node)
-        } catch (e: ArchiveException) {
+        } catch (error: ArchiveException) {
             // An archive inside a compressed file that a stream cannot give (a 7z gzipped): the file it is, then.
-            if (formats != Formats.ANY || e.reason != Reason.BROKEN && e.reason != Reason.UNKNOWN) throw e
+            if (formats != Formats.ANY || error.reason != Reason.BROKEN && error.reason != Reason.UNKNOWN) throw error
             formats = Formats.COMPRESSED
             through(node)
         }
@@ -218,10 +218,10 @@ class ArchiveStore(
         try {
             reach(walk, item.ordinal)
             return Data(walk, owned = true, came).also { if (offset > 0) it.skipNBytes(offset) }
-        } catch (e: Throwable) {
+        } catch (error: Throwable) {
             came()
             walk.close()
-            throw e
+            throw error
         }
     }
 
@@ -268,16 +268,16 @@ class ArchiveStore(
 
         override fun read(): Int = if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
 
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
+        override fun read(buffer: ByteArray, off: Int, len: Int): Int {
             if (len == 0) return 0
-            return walk.read(b, off, len).also { begin() }
+            return walk.read(buffer, off, len).also { begin() }
         }
 
-        override fun skip(n: Long): Long {
-            val buffer = ByteArray(minOf(n, SKIP_BUFFER.toLong()).toInt().coerceAtLeast(1))
+        override fun skip(count: Long): Long {
+            val buffer = ByteArray(minOf(count, SKIP_BUFFER.toLong()).toInt().coerceAtLeast(1))
             var skipped = 0L
-            while (skipped < n) {
-                val got = read(buffer, 0, minOf(buffer.size.toLong(), n - skipped).toInt())
+            while (skipped < count) {
+                val got = read(buffer, 0, minOf(buffer.size.toLong(), count - skipped).toInt())
                 if (got < 0) break
                 skipped += got
             }

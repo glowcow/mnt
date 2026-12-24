@@ -28,23 +28,23 @@ object Rtf {
     private fun paper(bytes: ByteArray): Paper {
         val raw = String(bytes, 0, minOf(bytes.size, 512 * 1024), Charsets.ISO_8859_1)
         fun word(name: String, default: Float) = Regex("\\\\$name(-?\\d+)").find(raw)?.groupValues?.get(1)?.toFloatOrNull()?.let { abs(it) / 20f } ?: default
-        val a = Paper.A4
-        return Paper(word("paperw", a.width), word("paperh", a.height), word("margt", a.top), word("margr", a.right), word("margb", a.bottom), word("margl", a.left))
+        val paper = Paper.A4
+        return Paper(word("paperw", paper.width), word("paperh", paper.height), word("margt", paper.top), word("margr", paper.right), word("margb", paper.bottom), word("margl", paper.left))
     }
 
     // The names of the paragraph styles, by number: `{\s1 … heading 1;}`.
     private fun headings(bytes: ByteArray): Map<Int, Int> {
         val raw = String(bytes, 0, minOf(bytes.size, 256 * 1024), Charsets.ISO_8859_1)
         val sheet = raw.indexOf("{\\stylesheet").takeIf { it >= 0 } ?: return emptyMap()
-        return Regex("\\{\\\\s(\\d+)[^{};]*?\\s([A-Za-z][^\\\\{};]*);").findAll(raw.substring(sheet, minOf(raw.length, sheet + 64 * 1024))).mapNotNull { m ->
-            val name = m.groupValues[2].trim().lowercase()
+        return Regex("\\{\\\\s(\\d+)[^{};]*?\\s([A-Za-z][^\\\\{};]*);").findAll(raw.substring(sheet, minOf(raw.length, sheet + 64 * 1024))).mapNotNull { match ->
+            val name = match.groupValues[2].trim().lowercase()
             val level = when {
                 name == "title" -> 1
                 name == "subtitle" -> 2
                 name.startsWith("heading ") -> name.removePrefix("heading ").trim().toIntOrNull()?.coerceIn(1, 6)
                 else -> null
             }
-            level?.let { m.groupValues[1].toInt() to it }
+            level?.let { match.groupValues[1].toInt() to it }
         }.toMap()
     }
 
@@ -69,7 +69,7 @@ object Rtf {
         var linkDepth = 0
         val pending = ByteArrayOutputStream()
         var i = 0
-        val n = bytes.size
+        val length = bytes.size
 
         fun target() = if (inTable || row != null) cell else para
         fun flushBytes() {
@@ -80,7 +80,7 @@ object Rtf {
         fun endTable() {
             if (rows.isEmpty()) return
             out.append("<div class=\"wide\"><table>")
-            rows.forEach { r -> out.append("<tr>").append(r.joinToString("") { "<td>$it</td>" }).append("</tr>") }
+            rows.forEach { row -> out.append("<tr>").append(row.joinToString("") { "<td>$it</td>" }).append("</tr>") }
             out.append("</table></div>")
             rows.clear()
         }
@@ -106,16 +106,16 @@ object Rtf {
             para.setLength(0)
         }
 
-        while (i < n) {
-            val c = bytes[i].toInt().toChar()
-            when (c) {
+        while (i < length) {
+            val char = bytes[i].toInt().toChar()
+            when (char) {
                 '{' -> {
                     flushBytes()
                     stack += state
                     state = state.copy()
                     i++
                     // {\*\dest …} is a group a reader that does not know it leaves out.
-                    if (i + 1 < n && bytes[i] == '\\'.code.toByte() && bytes[i + 1] == '*'.code.toByte()) {
+                    if (i + 1 < length && bytes[i] == '\\'.code.toByte() && bytes[i + 1] == '*'.code.toByte()) {
                         val word = word(bytes, i + 2)
                         if (word.first != "shppict") state.skip = true
                     }
@@ -132,10 +132,10 @@ object Rtf {
                     i++
                 }
                 '\\' -> {
-                    if (i + 1 >= n) break
+                    if (i + 1 >= length) break
                     val next = bytes[i + 1].toInt().toChar()
                     when {
-                        next == '\'' && i + 3 < n -> {
+                        next == '\'' && i + 3 < length -> {
                             if (!state.skip) pending.write(String(bytes, i + 2, 2, Charsets.US_ASCII).toIntOrNull(16) ?: '?'.code)
                             i += 4
                         }
@@ -174,7 +174,7 @@ object Rtf {
                                 link = pendingLink
                                 linkDepth = stack.size
                                 pendingLink = null
-                                target().append("<a href=\"").append(esc(link!!)).append("\">")
+                                target().append("<a href=\"").append(esc(link)).append("\">")
                                 continue
                             }
                             if (state.skip) continue
@@ -197,7 +197,7 @@ object Rtf {
                                     close(cell, shown)
                                     shown = State()
                                     if (row == null) row = ArrayList()
-                                    row?.add(cell.toString().removeSuffix("<br>"))
+                                    row.add(cell.toString().removeSuffix("<br>"))
                                     cell = StringBuilder()
                                 }
                                 "row" -> {
@@ -228,8 +228,8 @@ object Rtf {
                                     text(target(), String(Character.toChars(code)), shown, state)
                                     // The characters that stand in for it in readers that do not know \u.
                                     var skip = state.skipU
-                                    while (skip > 0 && i < n) {
-                                        if (bytes[i] == '\\'.code.toByte() && i + 1 < n && bytes[i + 1] == '\''.code.toByte()) i += 4 else i++
+                                    while (skip > 0 && i < length) {
+                                        if (bytes[i] == '\\'.code.toByte() && i + 1 < length && bytes[i + 1] == '\''.code.toByte()) i += 4 else i++
                                         skip--
                                     }
                                 }
@@ -251,7 +251,7 @@ object Rtf {
                     i++
                 }
             }
-            if (c == '{' && i < n) fieldInstruction(bytes, i)?.let { pendingLink = it }
+            if (char == '{' && i < length) fieldInstruction(bytes, i)?.let { pendingLink = it }
         }
         flushBytes()
         if (para.isNotBlank()) endPara()
@@ -319,27 +319,27 @@ object Rtf {
         val hex = ByteArrayOutputStream()
         var high = -1
         while (j < bytes.size) {
-            val c = bytes[j].toInt().toChar()
+            val char = bytes[j].toInt().toChar()
             when {
-                c == '{' -> {
+                char == '{' -> {
                     depth++
                     j++
                 }
-                c == '}' -> {
+                char == '}' -> {
                     if (depth == 0) break
                     depth--
                     j++
                 }
-                c == '\\' -> {
+                char == '\\' -> {
                     val (name, _, end) = word(bytes, j + 1)
                     if (name == "pngblip") kind = "png"
                     if (name == "jpegblip") kind = "jpg"
                     j = if (end > j + 1) end else j + 2
                 }
-                depth == 0 && c.digitToIntOrNull(16) != null -> {
-                    val v = c.digitToInt(16)
-                    if (high < 0) high = v else {
-                        hex.write(high * 16 + v)
+                depth == 0 && char.digitToIntOrNull(16) != null -> {
+                    val digit = char.digitToInt(16)
+                    if (high < 0) high = digit else {
+                        hex.write(high * 16 + digit)
                         high = -1
                     }
                     j++

@@ -77,12 +77,12 @@ class AudioCache(context: Context, private val files: FileStore) {
                     at = position
                 }
                 while (at < position) {
-                    val n = source.read(skip, 0, minOf(skip.size.toLong(), position - at).toInt())
-                    if (n == C.RESULT_END_OF_INPUT) return -1
-                    at += n
+                    val count = source.read(skip, 0, minOf(skip.size.toLong(), position - at).toInt())
+                    if (count == C.RESULT_END_OF_INPUT) return -1
+                    at += count
                 }
-                val n = source.read(buffer, offset, length)
-                if (n == C.RESULT_END_OF_INPUT) -1 else n.also { at += it }
+                val got = source.read(buffer, offset, length)
+                if (got == C.RESULT_END_OF_INPUT) -1 else got.also { at += it }
             } catch (_: IOException) {
                 close()
                 -1

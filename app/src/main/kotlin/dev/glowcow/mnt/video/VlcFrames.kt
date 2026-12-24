@@ -108,10 +108,10 @@ object VlcFrames {
     }
 
     // The window the picture fills, its short side twice [size], as the picture stands once turned upright.
-    private fun windowFor(v: IMedia.VideoTrack, size: Int): Pair<Int, Int> {
-        val ratio = if (v.sarNum > 0 && v.sarDen > 0) v.sarNum.toFloat() / v.sarDen else 1f
-        val wide = v.width * ratio
-        val (w, h) = if (v.orientation in TURNED) v.height.toFloat() to wide else wide to v.height.toFloat()
+    private fun windowFor(track: IMedia.VideoTrack, size: Int): Pair<Int, Int> {
+        val ratio = if (track.sarNum > 0 && track.sarDen > 0) track.sarNum.toFloat() / track.sarDen else 1f
+        val wide = track.width * ratio
+        val (w, h) = if (track.orientation in TURNED) track.height.toFloat() to wide else wide to track.height.toFloat()
         val short = size * OVERSAMPLE
         return if (w >= h) (short * w / h).toInt() to short else short to (short * h / w).toInt()
     }

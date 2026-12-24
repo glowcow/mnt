@@ -58,7 +58,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-class BinViewModel(private val c: AppContainer) : ViewModel() {
+class BinViewModel(private val container: AppContainer) : ViewModel() {
     /** What the bin holds, the latest first; null until read. */
     val items = MutableStateFlow<List<Trashed>?>(null)
 
@@ -66,14 +66,14 @@ class BinViewModel(private val c: AppContainer) : ViewModel() {
     val selection = MutableStateFlow<Set<String>>(emptySet())
     private var before = emptySet<String>()
 
-    val progress: StateFlow<TransferProgress?> = c.transfers.progress
+    val progress: StateFlow<TransferProgress?> = container.transfers.progress
 
     init {
-        viewModelScope.launch { c.transfers.changes.collect { reload() } }
+        viewModelScope.launch { container.transfers.changes.collect { reload() } }
     }
 
     fun reload() = viewModelScope.launch {
-        val read = c.trash.entries()
+        val read = container.trash.entries()
         items.value = read
         selection.value = selection.value.intersect(read.mapTo(HashSet()) { it.id })
     }
@@ -97,26 +97,26 @@ class BinViewModel(private val c: AppContainer) : ViewModel() {
         selection.value = emptySet()
     }
 
-    fun display(path: String): String = c.roots.display(path)
+    fun display(path: String): String = container.roots.display(path)
 
     fun selected(): List<Trashed> = items.value.orEmpty().filter { it.id in selection.value }
 
     /** Puts the ticked items back where they were; [onDone] hears how many could not be. */
     fun restore(onDone: (failed: Int) -> Unit) = viewModelScope.launch {
-        val failed = selected().count { !c.trash.restore(it) }
+        val failed = selected().count { !container.trash.restore(it) }
         clearSelection()
-        c.transfers.changes.value++
+        container.transfers.changes.value++
         onDone(failed)
     }
 
     /** Deletes the ticked items for good, or with [all] everything; false when another transfer is running. */
     fun delete(all: Boolean): Boolean {
-        if (!c.transfers.delete((if (all) items.value.orEmpty() else selected()).flatMap { Trash.paths(it) })) return false
+        if (!container.transfers.delete((if (all) items.value.orEmpty() else selected()).flatMap { Trash.paths(it) })) return false
         clearSelection()
         return true
     }
 
-    fun stop() = c.transfers.stop()
+    fun stop() = container.transfers.stop()
 }
 
 /** The sheet the bin's page has open: what is ticked, or the question before it deletes for good. */
@@ -125,7 +125,7 @@ enum class BinSheet { DETAILS, DELETE, CLEAR }
 /** The bin: what was deleted on the mounted volumes, to be put back or removed for good. */
 @Composable
 fun BinScreen(onBack: () -> Unit, vm: BinViewModel = viewModel { BinViewModel((this[APPLICATION_KEY] as MntApp).container) }) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val context = LocalContext.current
     val resources = LocalResources.current
     val items by vm.items.collectAsStateWithLifecycle()
@@ -151,7 +151,7 @@ fun BinScreen(onBack: () -> Unit, vm: BinViewModel = viewModel { BinViewModel((t
                     }
                 }
                 IconButton48(MntIcons.Info, stringResource(R.string.action_details)) { sheet = BinSheet.DETAILS }
-                IconButton48(MntIcons.Delete, stringResource(R.string.delete_for_good), tint = c.danger) { sheet = BinSheet.DELETE }
+                IconButton48(MntIcons.Delete, stringResource(R.string.delete_for_good), tint = colors.danger) { sheet = BinSheet.DELETE }
             }
         })
         progress != null -> ({ progress?.let { ProgressBar(it, vm::stop) } })
@@ -161,7 +161,6 @@ fun BinScreen(onBack: () -> Unit, vm: BinViewModel = viewModel { BinViewModel((t
     val origins = LocalOrigins.current
     val from = remember { origins.take(BIN_KEY) }
     DetailPage(
-        ground = c.bg,
         scrolled = list.canScrollBackward,
         from = from,
         header = {
@@ -181,7 +180,7 @@ fun BinScreen(onBack: () -> Unit, vm: BinViewModel = viewModel { BinViewModel((t
             }
             Text(
                 stringResource(R.string.bin_text, Trash.KEEP_DAYS),
-                color = c.muted,
+                color = colors.muted,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
             )
@@ -213,7 +212,7 @@ fun BinScreen(onBack: () -> Unit, vm: BinViewModel = viewModel { BinViewModel((t
             Group {
                 GroupRow(
                     stringResource(if (all) R.string.bin_clear else R.string.delete_for_good),
-                    titleColor = c.danger,
+                    titleColor = colors.danger,
                     onClick = { pick { if (!vm.delete(all)) toast(resources.getString(R.string.transfer_busy)) } },
                 )
             }

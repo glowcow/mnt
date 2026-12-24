@@ -7,10 +7,10 @@ import java.io.ByteArrayOutputStream
 class ChaptersTest {
     private fun id(value: Long): ByteArray {
         val bytes = ArrayList<Byte>()
-        var v = value
-        while (v > 0) {
-            bytes.add(0, (v and 0xFF).toByte())
-            v = v shr 8
+        var rest = value
+        while (rest > 0) {
+            bytes.add(0, (rest and 0xFF).toByte())
+            rest = rest shr 8
         }
         return bytes.toByteArray()
     }

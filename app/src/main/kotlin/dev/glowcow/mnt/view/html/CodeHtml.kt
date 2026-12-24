@@ -25,8 +25,8 @@ object CodeHtml {
                 open = spans[next++]
                 out.append("<span class=\"").append(open.tone.css).append("\">")
             }
-            val c = text[at]
-            if (c == '\n') {
+            val char = text[at]
+            if (char == '\n') {
                 if (open != null) out.append("</span>")
                 out.append("\n</span>")
                 if (at + 1 < text.length) {
@@ -34,17 +34,17 @@ object CodeHtml {
                     if (open != null && open.end > at + 1) out.append("<span class=\"").append(open.tone.css).append("\">") else open = null
                 }
             } else {
-                when (c) {
+                when (char) {
                     '<' -> out.append("&lt;")
                     '>' -> out.append("&gt;")
                     '&' -> out.append("&amp;")
                     '\r' -> Unit
-                    else -> out.append(c)
+                    else -> out.append(char)
                 }
             }
             at++
             if (open != null && open.end == at) {
-                if (c != '\n') out.append("</span>")
+                if (char != '\n') out.append("</span>")
                 open = null
             }
             // A span that starts inside another (it cannot here) or that was skipped is dropped.

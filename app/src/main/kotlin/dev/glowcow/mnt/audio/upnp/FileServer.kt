@@ -1,5 +1,6 @@
 package dev.glowcow.mnt.audio.upnp
 
+import android.util.Log
 import dev.glowcow.mnt.files.FileStore
 import dev.glowcow.mnt.files.Paths
 import kotlinx.coroutines.runBlocking
@@ -14,7 +15,10 @@ import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Hands the files a renderer is told to play to it over HTTP, from any place the app reaches. Only what was shared is
@@ -40,7 +44,8 @@ class FileServer(private val files: FileStore) {
     private fun start(): Int {
         server?.let { return it.localPort }
         val socket = ServerSocket(0)
-        val pool = Executors.newCachedThreadPool()
+        // A renderer keeps few connections; whoever opens more than this is turned away.
+        val pool = ThreadPoolExecutor(0, MAX_CLIENTS, IDLE_S, TimeUnit.SECONDS, SynchronousQueue())
         server = socket
         workers = pool
         Thread({
@@ -50,7 +55,18 @@ class FileServer(private val files: FileStore) {
                 } catch (_: IOException) {
                     break
                 }
-                pool.execute { client.use { serve(it) } }
+                try {
+                    pool.execute {
+                        // Whatever a client sends, or stops sending, ends its own connection and nothing else.
+                        try {
+                            client.use(::serve)
+                        } catch (error: Exception) {
+                            Log.w("FileServer", "connection dropped: $error")
+                        }
+                    }
+                } catch (_: RejectedExecutionException) {
+                    runCatching { client.close() }
+                }
             }
         }, "mnt-file-server").apply { isDaemon = true }.start()
         return socket.localPort
@@ -75,6 +91,7 @@ class FileServer(private val files: FileStore) {
         while (true) {
             val header = line(input) ?: return
             if (header.isEmpty()) break
+            if (headers.size >= MAX_HEADERS) return
             headers[header.substringBefore(':').trim().lowercase()] = header.substringAfter(':', "").trim()
         }
         val (method, target) = request.split(' ').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "") }
@@ -85,12 +102,12 @@ class FileServer(private val files: FileStore) {
         var to = size - 1
         val range = headers["range"]?.let { RANGE.matchEntire(it.trim()) }
         if (range != null) {
-            val (a, b) = range.destructured
-            if (a.isEmpty()) {
-                from = (size - (b.toLongOrNull() ?: 0)).coerceAtLeast(0)
+            val (first, last) = range.destructured
+            if (first.isEmpty()) {
+                from = (size - (last.toLongOrNull() ?: 0)).coerceAtLeast(0)
             } else {
-                from = a.toLong()
-                to = b.toLongOrNull()?.coerceAtMost(size - 1) ?: (size - 1)
+                from = first.toLongOrNull() ?: size
+                to = last.toLongOrNull()?.coerceAtMost(size - 1) ?: (size - 1)
             }
             if (from >= size || from > to) return answer(out, "416 Range Not Satisfiable", mapOf("Content-Range" to "bytes */$size", "Content-Length" to "0"))
         }
@@ -115,7 +132,7 @@ class FileServer(private val files: FileStore) {
     private fun answer(out: OutputStream, status: String, headers: Map<String, String>) {
         val text = buildString {
             append("HTTP/1.1 ").append(status).append("\r\n")
-            headers.forEach { (k, v) -> append(k).append(": ").append(v).append("\r\n") }
+            headers.forEach { (name, value) -> append(name).append(": ").append(value).append("\r\n") }
             append("Server: Android UPnP/1.0 Mnt\r\nConnection: close\r\n\r\n")
         }
         out.write(text.toByteArray())
@@ -126,10 +143,10 @@ class FileServer(private val files: FileStore) {
         val buffer = ByteArray(BLOCK)
         var left = length
         while (left > 0) {
-            val n = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
-            if (n < 0) break
-            out.write(buffer, 0, n)
-            left -= n
+            val count = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
+            if (count < 0) break
+            out.write(buffer, 0, count)
+            left -= count
         }
         out.flush()
     }
@@ -138,11 +155,11 @@ class FileServer(private val files: FileStore) {
     private fun line(input: InputStream): String? {
         val bytes = StringBuilder()
         while (true) {
-            val b = input.read()
-            if (b < 0) return null
-            if (b == '\n'.code) return bytes.toString().trimEnd('\r')
+            val count = input.read()
+            if (count < 0) return null
+            if (count == '\n'.code) return bytes.toString().trimEnd('\r')
             if (bytes.length > MAX_LINE) return null
-            bytes.append(b.toChar())
+            bytes.append(count.toChar())
         }
     }
 
@@ -150,6 +167,9 @@ class FileServer(private val files: FileStore) {
         val RANGE = Regex("""bytes=(\d*)-(\d*)""")
         const val BLOCK = 64 * 1024
         const val MAX_LINE = 8192
+        const val MAX_HEADERS = 64
+        const val MAX_CLIENTS = 16
+        const val IDLE_S = 30L
         const val READ_TIMEOUT_MS = 30_000
     }
 }

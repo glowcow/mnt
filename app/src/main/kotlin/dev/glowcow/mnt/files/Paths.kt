@@ -24,8 +24,8 @@ object Paths {
         val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
         val stem = name.substring(0, dot)
         val tail = name.substring(dot)
-        var n = 2
-        while (taken("$stem ($n)$tail")) n++
-        return "$stem ($n)$tail"
+        var number = 2
+        while (taken("$stem ($number)$tail")) number++
+        return "$stem ($number)$tail"
     }
 }

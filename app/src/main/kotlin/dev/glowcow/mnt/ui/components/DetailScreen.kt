@@ -56,7 +56,7 @@ import dev.glowcow.mnt.ui.theme.MntTheme
  */
 @Composable
 fun DetailPage(
-    ground: Color,
+    ground: Color = MntTheme.colors.groupBg,
     scrolled: Boolean,
     header: @Composable ColumnScope.() -> Unit,
     from: Rect? = null,

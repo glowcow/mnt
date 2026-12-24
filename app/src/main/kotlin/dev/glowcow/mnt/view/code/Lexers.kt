@@ -3,26 +3,26 @@ package dev.glowcow.mnt.view.code
 /** XML and HTML: tags, their attributes, comments; in HTML the scripts and styles inside are lexed as what they are. */
 class Markup(private val html: Boolean) : Lexer {
     override fun lex(text: String): List<Span> = with(Cursor(text)) {
-        while (i < n) {
+        while (i < length) {
             when {
                 starts("<!--") -> {
-                    val end = text.indexOf("-->", i + 4).let { if (it < 0) n else it + 3 }
+                    val end = text.indexOf("-->", i + 4).let { if (it < 0) length else it + 3 }
                     add(i, end, Tone.COMMENT)
                     i = end
                 }
                 starts("<![CDATA[") -> {
-                    val end = text.indexOf("]]>", i).let { if (it < 0) n else it + 3 }
+                    val end = text.indexOf("]]>", i).let { if (it < 0) length else it + 3 }
                     add(i, end, Tone.STRING)
                     i = end
                 }
                 starts("<?") || starts("<!") -> {
-                    val end = text.indexOf('>', i).let { if (it < 0) n else it + 1 }
+                    val end = text.indexOf('>', i).let { if (it < 0) length else it + 1 }
                     add(i, end, Tone.META)
                     i = end
                 }
                 at() == '<' && (at(1).isLetter() || at(1) == '/' && at(2).isLetter()) -> tag(this)
                 at() == '&' -> {
-                    val end = text.indexOf(';', i).takeIf { it in i + 2..i + 10 && text.substring(i + 1, it).all { c -> c.isLetterOrDigit() || c == '#' } }
+                    val end = text.indexOf(';', i).takeIf { it in i + 2..i + 10 && text.substring(i + 1, it).all { char -> char.isLetterOrDigit() || char == '#' } }
                     if (end != null) {
                         add(i, end + 1, Tone.LITERAL)
                         i = end + 1
@@ -36,31 +36,31 @@ class Markup(private val html: Boolean) : Lexer {
         out
     }
 
-    private fun tag(cursor: Cursor) = with(cursor) {
+    private fun tag(cursor: Cursor): Unit = with(cursor) {
         val closing = at(1) == '/'
         var j = i + if (closing) 2 else 1
         val nameStart = j
-        while (j < n && (text[j].isLetterOrDigit() || text[j] in "-_:.")) j++
+        while (j < length && (text[j].isLetterOrDigit() || text[j] in "-_:.")) j++
         val name = text.substring(nameStart, j).lowercase()
         add(nameStart, j, Tone.TAG)
         // Attributes up to the end of the tag.
-        while (j < n && text[j] != '>') {
-            val c = text[j]
+        while (j < length && text[j] != '>') {
+            val char = text[j]
             when {
-                c == '"' || c == '\'' -> {
-                    val end = quoted(j, c.toString(), c.toString(), null, true)
+                char == '"' || char == '\'' -> {
+                    val end = quoted(j, char.toString(), char.toString(), null, true)
                     add(j, end, Tone.STRING)
                     j = end
                 }
-                c.isLetter() || c == '_' || c == ':' || c == '@' -> {
+                char.isLetter() || char == '_' || char == ':' || char == '@' -> {
                     val start = j
-                    while (j < n && (text[j].isLetterOrDigit() || text[j] in "-_:.@")) j++
+                    while (j < length && (text[j].isLetterOrDigit() || text[j] in "-_:.@")) j++
                     add(start, j, Tone.ATTR)
                 }
                 else -> j++
             }
         }
-        i = minOf(n, j + 1)
+        i = minOf(length, j + 1)
         if (!html || closing || text[i - 1] != '>' || text.getOrNull(i - 2) == '/') return
         // What a script or a style holds is lexed as code, up to its closing tag.
         val inner = when (name) {
@@ -68,7 +68,7 @@ class Markup(private val html: Boolean) : Lexer {
             "style" -> Languages.CSS
             else -> return
         }
-        val end = text.indexOf("</$name", i, ignoreCase = true).let { if (it < 0) n else it }
+        val end = text.indexOf("</$name", i, ignoreCase = true).let { if (it < 0) length else it }
         embed(i, inner.lex(text.substring(i, end)))
         i = end
     }
@@ -78,11 +78,11 @@ class Markup(private val html: Boolean) : Lexer {
 class Css(private val lineComments: Boolean) : Lexer {
     override fun lex(text: String): List<Span> = with(Cursor(text)) {
         var depth = 0
-        while (i < n) {
-            val c = at()
+        while (i < length) {
+            val char = at()
             when {
                 starts("/*") -> {
-                    val end = text.indexOf("*/", i + 2).let { if (it < 0) n else it + 2 }
+                    val end = text.indexOf("*/", i + 2).let { if (it < 0) length else it + 2 }
                     add(i, end, Tone.COMMENT)
                     i = end
                 }
@@ -91,50 +91,50 @@ class Css(private val lineComments: Boolean) : Lexer {
                     add(i, end, Tone.COMMENT)
                     i = end
                 }
-                c == '"' || c == '\'' -> {
-                    val end = quoted(i, c.toString(), c.toString(), '\\', false)
+                char == '"' || char == '\'' -> {
+                    val end = quoted(i, char.toString(), char.toString(), '\\', false)
                     add(i, end, Tone.STRING)
                     i = end
                 }
-                c == '{' -> {
+                char == '{' -> {
                     depth++
                     i++
                 }
-                c == '}' -> {
+                char == '}' -> {
                     depth = maxOf(0, depth - 1)
                     i++
                 }
-                c == '@' || c == '$' -> {
+                char == '@' || char == '$' -> {
                     var end = i + 1
-                    while (end < n && (text[end].isLetterOrDigit() || text[end] in "-_")) end++
-                    add(i, end, if (c == '@' && depth == 0) Tone.META else Tone.VARIABLE)
+                    while (end < length && (text[end].isLetterOrDigit() || text[end] in "-_")) end++
+                    add(i, end, if (char == '@' && depth == 0) Tone.META else Tone.VARIABLE)
                     i = end
                 }
-                c == '!' && text.startsWith("!important", i) -> {
+                char == '!' && text.startsWith("!important", i) -> {
                     add(i, i + 10, Tone.KEYWORD)
                     i += 10
                 }
-                c == '#' && depth > 0 -> {
+                char == '#' && depth > 0 -> {
                     var end = i + 1
-                    while (end < n && text[end].isLetterOrDigit()) end++
+                    while (end < length && text[end].isLetterOrDigit()) end++
                     add(i, end, Tone.NUMBER)
                     i = end
                 }
-                (c.isDigit() || c == '.' && at(1).isDigit()) && (i == 0 || !text[i - 1].isLetterOrDigit() && text[i - 1] != '-') -> {
+                (char.isDigit() || char == '.' && at(1).isDigit()) && (i == 0 || !text[i - 1].isLetterOrDigit() && text[i - 1] != '-') -> {
                     var end = number()
-                    if (end < n && text[end] == '%') end++
+                    if (end < length && text[end] == '%') end++
                     add(i, end, Tone.NUMBER)
                     i = end
                 }
-                c.isLetter() || c == '-' || c == '_' || (c == '.' || c == '#' || c == ':') && depth == 0 -> {
+                char.isLetter() || char == '-' || char == '_' || (char == '.' || char == '#' || char == ':') && depth == 0 -> {
                     val start = i
                     var end = i + 1
-                    while (end < n && (text[end].isLetterOrDigit() || text[end] in "-_")) end++
+                    while (end < length && (text[end].isLetterOrDigit() || text[end] in "-_")) end++
                     val tone = when {
-                        depth == 0 && c == '.' || depth == 0 && c == '#' -> Tone.TYPE
-                        depth == 0 && c == ':' -> Tone.KEYWORD
+                        depth == 0 && char == '.' || depth == 0 && char == '#' -> Tone.TYPE
+                        depth == 0 && char == ':' -> Tone.KEYWORD
                         depth == 0 -> Tone.TAG
-                        end < n && text[end] == '(' -> Tone.FUNC
+                        end < length && text[end] == '(' -> Tone.FUNC
                         // A property is a name followed by a colon; a value is a name that is not.
                         nextNonSpace(text, end) == ':' && !inValue(text, start) -> Tone.ATTR
                         else -> Tone.LITERAL
@@ -168,7 +168,7 @@ object Yaml : Lexer {
 
     override fun lex(text: String): List<Span> = with(Cursor(text)) {
         var block = -1
-        while (i < n) {
+        while (i < length) {
             val end = lineEnd()
             val line = text.substring(i, end)
             val indent = line.indexOfFirst { it != ' ' }.let { if (it < 0) line.length else it }
@@ -191,7 +191,7 @@ object Yaml : Lexer {
         out
     }
 
-    private fun line(c: Cursor, from: Int, end: Int) = with(c) {
+    private fun line(cursor: Cursor, from: Int, end: Int): Unit = with(cursor) {
         var j = from
         while (j < end && text[j] == ' ') j++
         if (text.startsWith("---", j) || text.startsWith("...", j) && j == from) {
@@ -230,7 +230,7 @@ object Yaml : Lexer {
         return -1
     }
 
-    private fun value(c: Cursor, from: Int, end: Int) = with(c) {
+    private fun value(cursor: Cursor, from: Int, end: Int): Unit = with(cursor) {
         var j = from
         while (j < end) {
             val ch = text[j]
@@ -245,30 +245,30 @@ object Yaml : Lexer {
                     j = close
                 }
                 (ch == '&' || ch == '*') && j + 1 < end && text[j + 1].isLetterOrDigit() -> {
-                    var e = j + 1
-                    while (e < end && !text[e].isWhitespace()) e++
-                    add(j, e, Tone.VARIABLE)
-                    j = e
+                    var stop = j + 1
+                    while (stop < end && !text[stop].isWhitespace()) stop++
+                    add(j, stop, Tone.VARIABLE)
+                    j = stop
                 }
                 ch == '!' -> {
-                    var e = j + 1
-                    while (e < end && !text[e].isWhitespace()) e++
-                    add(j, e, Tone.META)
-                    j = e
+                    var stop = j + 1
+                    while (stop < end && !text[stop].isWhitespace()) stop++
+                    add(j, stop, Tone.META)
+                    j = stop
                 }
                 ch == ' ' || ch in "{}[],:" -> j++
                 else -> {
                     // A plain value: a word up to a comma, a bracket or a comment, told apart by what it is.
-                    var e = j
-                    while (e < end && text[e] !in ",[]{}" && !(text[e] == '#' && text[e - 1] == ' ')) e++
-                    val word = text.substring(j, e).trimEnd()
+                    var stop = j
+                    while (stop < end && text[stop] !in ",[]{}" && !(text[stop] == '#' && text[stop - 1] == ' ')) stop++
+                    val word = text.substring(j, stop).trimEnd()
                     val tone = when {
                         word in literals -> Tone.LITERAL
                         word.toDoubleOrNull() != null || word.startsWith("0x") -> Tone.NUMBER
                         else -> null
                     }
                     add(j, j + word.length, tone)
-                    j = maxOf(e, j + 1)
+                    j = maxOf(stop, j + 1)
                 }
             }
         }
@@ -280,7 +280,7 @@ class Pairs(private val comments: String = "#;", private val toml: Boolean = fal
     private val literals = setOf("true", "false", "yes", "no", "on", "off", "null", "none", "True", "False", "TRUE", "FALSE", "Yes", "No")
 
     override fun lex(text: String): List<Span> = with(Cursor(text)) {
-        while (i < n) {
+        while (i < length) {
             val end = lineEnd()
             var j = i
             while (j < end && (text[j] == ' ' || text[j] == '\t')) j++
@@ -315,18 +315,18 @@ class Pairs(private val comments: String = "#;", private val toml: Boolean = fal
         out
     }
 
-    private fun tail(c: Cursor, from: Int, end: Int) = with(c) {
+    private fun tail(cursor: Cursor, from: Int, end: Int) = with(cursor) {
         val hash = (from until end).firstOrNull { text[it] in comments }
         if (hash != null) add(hash, end, Tone.COMMENT)
     }
 
     /** Lexes a value from [from]; returns where the next line starts, past a string that runs over several. */
-    private fun value(c: Cursor, from: Int, end: Int): Int = with(c) {
+    private fun value(cursor: Cursor, from: Int, end: Int): Int = with(cursor) {
         var j = from
         while (j < end && text[j] == ' ') j++
         if (toml && (text.startsWith("\"\"\"", j) || text.startsWith("'''", j))) {
-            val q = text.substring(j, j + 3)
-            val close = text.indexOf(q, j + 3).let { if (it < 0) n else it + 3 }
+            val quotes = text.substring(j, j + 3)
+            val close = text.indexOf(quotes, j + 3).let { if (it < 0) length else it + 3 }
             add(j, close, Tone.STRING)
             return lineEnd(close) + 1
         }
@@ -339,26 +339,26 @@ class Pairs(private val comments: String = "#;", private val toml: Boolean = fal
                     j = close
                 }
                 ch == '$' && j + 1 < end && (text[j + 1] == '{' || text[j + 1].isLetter()) -> {
-                    var e = j + 1
-                    if (text[e] == '{') e = text.indexOf('}', e).let { if (it < 0 || it > end) end else it + 1 } else while (e < end && (text[e].isLetterOrDigit() || text[e] == '_')) e++
-                    add(j, e, Tone.VARIABLE)
-                    j = e
+                    var stop = j + 1
+                    if (text[stop] == '{') stop = text.indexOf('}', stop).let { if (it < 0 || it > end) end else it + 1 } else while (stop < end && (text[stop].isLetterOrDigit() || text[stop] == '_')) stop++
+                    add(j, stop, Tone.VARIABLE)
+                    j = stop
                 }
                 ch in comments && (j == from || text[j - 1] == ' ') && (toml || ch == '#' && text[j - 1] == ' ') -> {
                     add(j, end, Tone.COMMENT)
                     j = end
                 }
                 ch.isLetterOrDigit() || ch == '-' || ch == '.' -> {
-                    var e = j
-                    while (e < end && (text[e].isLetterOrDigit() || text[e] in "-._:+")) e++
-                    val word = text.substring(j, e)
+                    var stop = j
+                    while (stop < end && (text[stop].isLetterOrDigit() || text[stop] in "-._:+")) stop++
+                    val word = text.substring(j, stop)
                     val tone = when {
                         word in literals -> Tone.LITERAL
                         word.first().isDigit() || word.first() == '-' && word.length > 1 && word[1].isDigit() -> if (word.all { it.isDigit() || it in "-._:+eExXabcdefABCDEFTZ" }) Tone.NUMBER else null
                         else -> null
                     }
-                    add(j, e, tone)
-                    j = e
+                    add(j, stop, tone)
+                    j = stop
                 }
                 else -> j++
             }
@@ -384,7 +384,7 @@ val Conf: Lexer = Grammar(
 /** A unified diff: added and removed lines, the headers of files and of hunks. */
 object Diff : Lexer {
     override fun lex(text: String): List<Span> = with(Cursor(text)) {
-        while (i < n) {
+        while (i < length) {
             val end = lineEnd()
             val tone = when {
                 starts("+++") || starts("---") || starts("diff ") || starts("index ") || starts("new file") || starts("deleted file") -> Tone.META
@@ -427,7 +427,7 @@ object Log : Lexer {
 /** Markdown as written: headings, emphasis, code, links, lists and quotes; fenced code in its own language. */
 object MarkdownSource : Lexer {
     override fun lex(text: String): List<Span> = with(Cursor(text)) {
-        while (i < n) {
+        while (i < length) {
             val end = lineEnd()
             val line = text.substring(i, end)
             val trimmed = line.trimStart()
@@ -438,10 +438,10 @@ object MarkdownSource : Lexer {
                     add(lead, end, Tone.META)
                     val body = end + 1
                     var close = body
-                    while (close < n && !text.substring(close, lineEnd(close)).trimStart().startsWith(fence)) close = lineEnd(close) + 1
+                    while (close < length && !text.substring(close, lineEnd(close)).trimStart().startsWith(fence)) close = lineEnd(close) + 1
                     val language = Languages.byName(trimmed.drop(fence.length).trim().substringBefore(' '))
-                    if (body < close && close <= n) embed(body, (language ?: Plain).lex(text.substring(body, minOf(close, n))))
-                    if (close < n) add(close, lineEnd(close), Tone.META)
+                    if (body < close && close <= length) embed(body, (language ?: Plain).lex(text.substring(body, minOf(close, length))))
+                    if (close < length) add(close, lineEnd(close), Tone.META)
                     i = lineEnd(close) + 1
                     continue
                 }
@@ -463,7 +463,7 @@ object MarkdownSource : Lexer {
     private val MARKER = Regex("""^([-*+]|\d+[.)])\s""")
     private val inline = Regex("""`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\[[^\]\n]*]\([^)\n]*\)|<https?://[^>\s]+>""")
 
-    private fun inline(c: Cursor, from: Int, end: Int) = with(c) {
+    private fun inline(cursor: Cursor, from: Int, end: Int) = with(cursor) {
         inline.each(text.substring(from, end)) {
             val value = it.group()
             val start = from + it.start()
@@ -490,7 +490,7 @@ object Makefile : Lexer {
     private val directives = setOf("ifeq", "ifneq", "ifdef", "ifndef", "else", "endif", "include", "-include", "sinclude", "define", "endef", "export", "unexport", "override", "private", "vpath")
 
     override fun lex(text: String): List<Span> = with(Cursor(text)) {
-        while (i < n) {
+        while (i < length) {
             val end = lineEnd()
             val line = text.substring(i, end)
             when {
@@ -516,7 +516,7 @@ object Makefile : Lexer {
         apart(out).also { out.clear() }
     }
 
-    private fun variables(c: Cursor, from: Int, end: Int) = with(c) {
+    private fun variables(cursor: Cursor, from: Int, end: Int) = with(cursor) {
         VARIABLES.each(text.substring(from, end)) { add(from + it.start(), from + it.end(), Tone.VARIABLE) }
     }
 }
@@ -533,50 +533,50 @@ object RouterOs : Lexer {
 
     override fun lex(text: String): List<Span> = with(Cursor(text)) {
         var menu = false
-        while (i < n) {
-            val c = at()
+        while (i < length) {
+            val char = at()
             when {
-                c == '\n' -> {
+                char == '\n' -> {
                     menu = false
                     i++
                 }
-                c == '#' && (i == 0 || text[i - 1] == '\n' || text[i - 1] == ' ' || text[i - 1] == '\t') -> {
+                char == '#' && (i == 0 || text[i - 1] == '\n' || text[i - 1] == ' ' || text[i - 1] == '\t') -> {
                     val end = lineEnd()
                     add(i, end, Tone.COMMENT)
                     i = end
                 }
-                c == '"' -> {
+                char == '"' -> {
                     val end = quoted(i, "\"", "\"", '\\', true)
                     add(i, end, Tone.STRING)
                     i = end
                 }
-                c == '$' -> {
+                char == '$' -> {
                     var end = i + 1
-                    while (end < n && (text[end].isLetterOrDigit() || text[end] in "_-")) end++
+                    while (end < length && (text[end].isLetterOrDigit() || text[end] in "_-")) end++
                     add(i, end, Tone.VARIABLE)
                     i = end
                 }
-                c == ':' && at(1).isLetter() -> {
+                char == ':' && at(1).isLetter() -> {
                     var end = i + 1
-                    while (end < n && (text[end].isLetterOrDigit() || text[end] == '-')) end++
+                    while (end < length && (text[end].isLetterOrDigit() || text[end] == '-')) end++
                     add(i, end, Tone.KEYWORD)
                     i = end
                 }
-                c == '/' && (i == 0 || text[i - 1] == '\n' || text[i - 1] == '[' || text[i - 1] == ' ' && menuStart(text, i)) -> {
+                char == '/' && (i == 0 || text[i - 1] == '\n' || text[i - 1] == '[' || text[i - 1] == ' ' && menuStart(text, i)) -> {
                     // A menu: `/ip firewall filter`, its words up to the command or the first `name=value`.
                     menu = true
                     var end = i + 1
-                    while (end < n && !text[end].isWhitespace() && text[end] != ']') end++
+                    while (end < length && !text[end].isWhitespace() && text[end] != ']') end++
                     add(i, end, Tone.SECTION)
                     i = end
                 }
-                c.isLetterOrDigit() || c == '-' || c == '.' -> {
+                char.isLetterOrDigit() || char == '-' || char == '.' -> {
                     var end = i
-                    while (end < n && (text[end].isLetterOrDigit() || text[end] in "-_./:")) end++
+                    while (end < length && (text[end].isLetterOrDigit() || text[end] in "-_./:")) end++
                     // A colon that closes an address or a time is part of it; one before `=` is not there.
                     val word = text.substring(i, end)
                     val tone = when {
-                        end < n && text[end] == '=' -> {
+                        end < length && text[end] == '=' -> {
                             menu = false
                             Tone.ATTR
                         }
@@ -606,10 +606,10 @@ internal fun apart(spans: List<Span>): List<Span> {
     val sorted = spans.sortedWith(compareBy({ it.start }, { -it.end }))
     val out = ArrayList<Span>(sorted.size)
     var end = 0
-    for (s in sorted) {
-        if (s.start < end) continue
-        out += s
-        end = s.end
+    for (span in sorted) {
+        if (span.start < end) continue
+        out += span
+        end = span.end
     }
     return out
 }

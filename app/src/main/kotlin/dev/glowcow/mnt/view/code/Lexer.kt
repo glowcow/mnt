@@ -21,13 +21,13 @@ val Plain = Lexer { emptyList() }
 internal class Cursor(val text: String) {
     val out = ArrayList<Span>()
     var i = 0
-    val n = text.length
+    val length = text.length
 
-    fun at(offset: Int = 0): Char = if (i + offset in 0 until n) text[i + offset] else '\u0000'
+    fun at(offset: Int = 0): Char = if (i + offset in 0 until length) text[i + offset] else '\u0000'
 
-    fun starts(s: String, from: Int = i): Boolean = text.startsWith(s, from)
+    fun starts(prefix: String, from: Int = i): Boolean = text.startsWith(prefix, from)
 
-    fun lineEnd(from: Int = i): Int = text.indexOf('\n', from).let { if (it < 0) n else it }
+    fun lineEnd(from: Int = i): Int = text.indexOf('\n', from).let { if (it < 0) length else it }
 
     fun lineStart(from: Int = i): Int = text.lastIndexOf('\n', from - 1) + 1
 
@@ -46,37 +46,37 @@ internal class Cursor(val text: String) {
         var j = from
         if (text.startsWith("0x", j, true) || text.startsWith("0b", j, true) || text.startsWith("0o", j, true)) {
             j += 2
-            while (j < n && (text[j].isLetterOrDigit() || text[j] == '_')) j++
+            while (j < length && (text[j].isLetterOrDigit() || text[j] == '_')) j++
             return j
         }
-        while (j < n && (text[j].isDigit() || text[j] == '_')) j++
+        while (j < length && (text[j].isDigit() || text[j] == '_')) j++
         // A fraction, or more of them: a version or an address, `1.2.3`, `10.1.1.9`.
-        while (j < n - 1 && text[j] == '.' && text[j + 1].isDigit()) {
+        while (j < length - 1 && text[j] == '.' && text[j + 1].isDigit()) {
             j++
-            while (j < n && (text[j].isDigit() || text[j] == '_')) j++
+            while (j < length && (text[j].isDigit() || text[j] == '_')) j++
         }
-        if (j < n && (text[j] == 'e' || text[j] == 'E') && j + 1 < n && (text[j + 1].isDigit() || (text[j + 1] in "+-" && j + 2 < n && text[j + 2].isDigit()))) {
+        if (j < length && (text[j] == 'e' || text[j] == 'E') && j + 1 < length && (text[j + 1].isDigit() || (text[j + 1] in "+-" && j + 2 < length && text[j + 2].isDigit()))) {
             j += 2
-            while (j < n && text[j].isDigit()) j++
+            while (j < length && text[j].isDigit()) j++
         }
-        while (j < n && text[j].isLetter()) j++
+        while (j < length && text[j].isLetter()) j++
         return j
     }
 
     /** The end of a quoted stretch opened at [from] by [open]; [escape] skips the next character; a line break ends it unless [multiline]. */
     fun quoted(from: Int, open: String, close: String, escape: Char?, multiline: Boolean): Int {
         var j = from + open.length
-        while (j < n) {
-            val c = text[j]
-            if (escape != null && c == escape && j + 1 < n) {
+        while (j < length) {
+            val char = text[j]
+            if (escape != null && char == escape && j + 1 < length) {
                 j += 2
                 continue
             }
             if (text.startsWith(close, j)) return j + close.length
-            if (c == '\n' && !multiline) return j
+            if (char == '\n' && !multiline) return j
             j++
         }
-        return n
+        return length
     }
 }
 
@@ -84,6 +84,6 @@ internal fun Char.isWordStart() = isLetter() || this == '_'
 
 /** Every match in [text], walked with one matcher: Android copies the whole text into each new one, and `findAll` makes one a match. */
 internal inline fun Regex.each(text: CharSequence, action: (java.util.regex.Matcher) -> Unit) {
-    val m = toPattern().matcher(text)
-    while (m.find()) action(m)
+    val matcher = toPattern().matcher(text)
+    while (matcher.find()) action(matcher)
 }

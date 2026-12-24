@@ -105,14 +105,14 @@ fun ViewerScreen(
     MntColorsProvider(chrome) {
         Viewer(vm, settings, look, onBack, onLink, onFile)
     }
-    when (val s = vm.shown) {
-        Shown.Elsewhere -> LaunchedEffect(s) {
+    when (val shown = vm.shown) {
+        Shown.Elsewhere -> LaunchedEffect(shown) {
             if (!Opener.open(context, path)) Toast.makeText(context, R.string.open_none, Toast.LENGTH_SHORT).show()
             onBack()
         }
-        is Shown.Link -> LaunchedEffect(s) {
+        is Shown.Link -> LaunchedEffect(shown) {
             onBack()
-            onLink(s.url)
+            onLink(shown.url)
         }
         else -> Unit
     }
@@ -120,12 +120,12 @@ fun ViewerScreen(
 
 @Composable
 private fun Viewer(vm: ViewerViewModel, settings: AppSettings, look: Look, onBack: () -> Unit, onLink: (String) -> Unit, onFile: (String) -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val finder = remember { Finder() }
     val sheets = remember { Sheets() }
-    val pdfSearch = remember(c.accent) { PdfSearch(scope, matchColor(c.accent, false), matchColor(c.accent, true)) }
+    val pdfSearch = remember(colors.accent) { PdfSearch(scope, matchColor(colors.accent, false), matchColor(colors.accent, true)) }
     val pdfPages = remember { PdfPages(scope) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -194,7 +194,7 @@ private fun Viewer(vm: ViewerViewModel, settings: AppSettings, look: Look, onBac
                     androidx.compose.foundation.layout.Column {
                         val percent = (shown.fraction * 100).toInt()
                         val said = if (shown.reading) stringResource(R.string.transfer_progress, stringResource(R.string.archive_reading), percent) else stringResource(R.string.viewer_fetching, percent)
-                        Text(said, color = c.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp))
+                        Text(said, color = colors.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp))
                         ProgressLine(shown.fraction)
                     }
                 }
@@ -258,7 +258,7 @@ private fun Viewer(vm: ViewerViewModel, settings: AppSettings, look: Look, onBac
             onDismiss = { sheet = null },
         )
         ViewerSheet.PARTS -> GroupSheet(stringResource(if (book != null) R.string.viewer_contents else R.string.viewer_sheets), onDismiss = { sheet = null }) { pick ->
-            val accent = c.accent
+            val accent = colors.accent
             Group {
                 if (book != null && book.contents.isNotEmpty()) {
                     book.contents.forEachIndexed { i, (title, target, depth) ->
@@ -302,26 +302,26 @@ private fun Steps(at: Int, count: Int, previous: Int, next: Int, onGo: (Int) -> 
 /** The header while searching: the field, how many were found, the way between them. */
 @Composable
 private fun SearchRow(query: String, search: Search, onQuery: (String) -> Unit, onClose: () -> Unit) {
-    val c = MntTheme.colors
+    val colors = MntTheme.colors
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton48(MntIcons.Close, stringResource(R.string.action_cancel), onClick = onClose)
         Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-            if (query.isEmpty()) Text(stringResource(R.string.viewer_search), color = c.muted, fontSize = 16.sp)
+            if (query.isEmpty()) Text(stringResource(R.string.viewer_search), color = colors.muted, fontSize = 16.sp)
             BasicTextField(
                 value = query,
                 onValueChange = onQuery,
                 singleLine = true,
-                textStyle = TextStyle(color = c.text, fontFamily = AppFont, fontSize = 16.sp),
-                cursorBrush = SolidColor(c.accent),
+                textStyle = TextStyle(color = colors.text, fontFamily = AppFont, fontSize = 16.sp),
+                cursorBrush = SolidColor(colors.accent),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         }
         if (query.isNotEmpty()) {
             Text(
                 if (search.count == 0) stringResource(R.string.viewer_no_matches) else stringResource(R.string.viewer_matches, search.current, search.count),
-                color = c.muted,
+                color = colors.muted,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
